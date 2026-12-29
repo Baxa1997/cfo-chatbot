@@ -1,0 +1,37 @@
+import "./env.ts"; // First, because other modules read process.env when they load.
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Responder } from "./ai.ts";
+import { createApp } from "./app.ts";
+import { Auth } from "./auth.ts";
+import { Db } from "./db.ts";
+import { KnowledgeIndex } from "./rag.ts";
+import { seedSample } from "./seed.ts";
+
+const port = Number(process.env.PORT) || 3000;
+const db = new Db(process.env.DATA_DIR || "./data");
+const index = new KnowledgeIndex(db);
+const responder = new Responder(index);
+
+if (process.env.SEED_SAMPLE !== "0" && !db.get("SELECT id FROM assistants LIMIT 1")) {
+  seedSample(db);
+}
+
+const app = createApp({
+  db,
+  index,
+  responder,
+  auth: new Auth(process.env.ADMIN_PASSWORD),
+  secureCookie: process.env.PUBLIC_URL?.startsWith("https://"),
+  trustProxy: process.env.TRUST_PROXY === "1",
+});
+
+app.use("*", serveStatic({ root: "./dist" }));
+app.get("*", serveStatic({ path: "./dist/index.html" }));
+
+serve({ fetch: app.fetch, port }, () => {
+  console.log(`CFO chatbot: http://localhost:${port}`);
+  if (!responder.live) {
+    console.log("Demo mode: no Claude credentials found, see .env.example.");
+  }
+});

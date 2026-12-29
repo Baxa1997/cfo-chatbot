@@ -1,0 +1,187 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export type Lang = "uz" | "ru" | "en";
+export type KnowledgeKind = "text" | "file" | "qa" | "site";
+
+export interface Assistant {
+  id: string;
+  name: string;
+  public_key: string;
+  description: string;
+  instructions: string;
+  welcome: string;
+  color: string;
+  default_lang: Lang;
+  allowed_origins: string;
+  leads_enabled: number;
+  onboarded: number;
+  is_sample: number;
+  created_at: string;
+}
+
+export interface Knowledge {
+  id: string;
+  assistant_id: string;
+  kind: KnowledgeKind;
+  title: string;
+  content: string;
+  source: string;
+  priority: number;
+  status: "draft" | "published";
+  updated_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  assistant_id: string;
+  visitor: string;
+  lang: Lang;
+  mode: "ai" | "operator";
+  needs_operator: number;
+  unread: number;
+  page_url: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Message {
+  id: number;
+  conversation_id: string;
+  role: "user" | "assistant" | "operator";
+  content: string;
+  answered: number | null;
+  sources: string;
+  created_at: string;
+}
+
+export interface Lead {
+  id: string;
+  assistant_id: string;
+  conversation_id: string | null;
+  name: string;
+  contact: string;
+  request: string;
+  status: "new" | "reviewed" | "incomplete";
+  created_at: string;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS assistants (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, public_key TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '',
+  welcome TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#0a0a0a',
+  default_lang TEXT NOT NULL DEFAULT 'uz', allowed_origins TEXT NOT NULL DEFAULT '',
+  leads_enabled INTEGER NOT NULL DEFAULT 0, onboarded INTEGER NOT NULL DEFAULT 0,
+  is_sample INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS knowledge (
+  id TEXT PRIMARY KEY,
+  assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'draft', updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS knowledge_assistant ON knowledge(assistant_id);
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY,
+  assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+  visitor TEXT NOT NULL, lang TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'ai',
+  needs_operator INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 1,
+  page_url TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversations_assistant ON conversations(assistant_id, updated_at);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL, content TEXT NOT NULL, answered INTEGER,
+  sources TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, id);
+CREATE TABLE IF NOT EXISTS leads (
+  id TEXT PRIMARY KEY,
+  assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  name TEXT NOT NULL, contact TEXT NOT NULL, request TEXT NOT NULL,
+  status TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS leads_assistant ON leads(assistant_id, created_at);
+`;
+
+type Value = string | number | null;
+
+export class Db {
+  readonly sql: DatabaseSync;
+
+  /** Pass ":memory:" for tests. */
+  constructor(dir: string) {
+    if (dir !== ":memory:") mkdirSync(dir, { recursive: true });
+    this.sql = new DatabaseSync(dir === ":memory:" ? dir : join(dir, "chatbot.db"));
+    this.sql.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
+    this.sql.exec(SCHEMA);
+  }
+
+  all<T>(query: string, ...params: Value[]): T[] {
+    return this.sql.prepare(query).all(...params) as T[];
+  }
+
+  get<T>(query: string, ...params: Value[]): T | undefined {
+    return this.sql.prepare(query).get(...params) as T | undefined;
+  }
+
+  run(query: string, ...params: Value[]) {
+    return this.sql.prepare(query).run(...params);
+  }
+
+  /** Column names come from our own code, never from a request. */
+  insert(table: string, row: Record<string, Value>): number {
+    const keys = Object.keys(row);
+    const result = this.run(
+      `INSERT INTO ${table} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`,
+      ...Object.values(row),
+    );
+    return Number(result.lastInsertRowid);
+  }
+
+  update(table: string, id: string, row: Record<string, Value>) {
+    const keys = Object.keys(row);
+    if (!keys.length) return;
+    this.run(
+      `UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`,
+      ...Object.values(row),
+      id,
+    );
+  }
+
+  createAssistant(input: Partial<Assistant> & { name: string }): Assistant {
+    const id = randomUUID();
+    this.insert("assistants", {
+      public_key: `pk_${randomUUID().replaceAll("-", "")}`,
+      created_at: now(),
+      ...input,
+      id,
+    });
+    return this.get<Assistant>("SELECT * FROM assistants WHERE id = ?", id)!;
+  }
+
+  addMessage(
+    conversationId: string,
+    role: Message["role"],
+    content: string,
+    extra: { answered?: boolean; sources?: string[]; at?: string } = {},
+  ): Message {
+    const id = this.insert("messages", {
+      conversation_id: conversationId,
+      role,
+      content,
+      answered: extra.answered === undefined ? null : Number(extra.answered),
+      sources: JSON.stringify(extra.sources ?? []),
+      created_at: extra.at ?? now(),
+    });
+    return this.get<Message>("SELECT * FROM messages WHERE id = ?", id)!;
+  }
+}
+
+export const now = () => new Date().toISOString();

@@ -231,12 +231,43 @@ const STRINGS = {
     "Anyone who can open the chat can ask about everything in the knowledge base. Use confidential data only in projects that require a login.",
   ],
 
+  // Telegram
+  notConnected: ["Ulanmagan", "Не подключён", "Not connected"],
+  connected: ["Ulangan", "Подключён", "Connected"],
+  hasProblem: ["Xatolik bor", "Есть ошибка", "Has a problem"],
+  manage: ["Boshqarish", "Управлять", "Manage"],
+  telegramSub: ["Yordamchi Telegram botingiz orqali javob beradi", "Ассистент отвечает через вашего бота в Telegram", "The assistant answers through your Telegram bot"],
+  telegramSteps: [
+    "Telegramda @BotFather'ni oching, /newbot buyrug'ini yuboring va bergan tokenini shu yerga joylang.",
+    "Откройте в Telegram @BotFather, отправьте /newbot и вставьте сюда полученный токен.",
+    "Open @BotFather in Telegram, send /newbot and paste the token it gives you here.",
+  ],
+  botToken: ["Bot tokeni", "Токен бота", "Bot token"],
+  telegramAccess: ["Kim foydalana oladi", "Кто может пользоваться", "Who can use it"],
+  accessApproval: ["Faqat men tasdiqlaganlar", "Только те, кого я одобрю", "Only people I approve"],
+  accessApprovalSub: ["Yangi odam yozsa, u quyidagi ro'yxatda paydo bo'ladi.", "Новый человек появится в списке ниже.", "A new person appears in the list below."],
+  accessOpen: ["Hamma", "Все", "Everyone"],
+  accessOpenSub: [
+    "Botni topgan har kim bilimlar bazasidagi hamma narsa haqida so'rashi mumkin.",
+    "Любой, кто найдёт бота, сможет спросить обо всём, что есть в базе знаний.",
+    "Anyone who finds the bot can ask about everything in the knowledge base.",
+  ],
+  people: ["Odamlar", "Люди", "People"],
+  noPeople: ["Hali hech kim yozmagan. Botni ochib, /start yuboring.", "Пока никто не писал. Откройте бота и отправьте /start.", "Nobody has written yet. Open the bot and send /start."],
+  approve: ["Ruxsat berish", "Разрешить", "Approve"],
+  block: ["Bloklash", "Заблокировать", "Block"],
+  personPending: ["Kutmoqda", "Ждёт", "Waiting"],
+  personApproved: ["Ruxsat berilgan", "Есть доступ", "Approved"],
+  personBlocked: ["Bloklangan", "Заблокирован", "Blocked"],
+  notifyPerson: ["Operator kerak bo'lsa, xabar berish", "Сообщать, когда нужен оператор", "Notify when an operator is needed"],
+  disconnect: ["Botni uzish", "Отключить бота", "Disconnect bot"],
+
   // Not built yet
   broadcastsTitle: ["Tarqatmalar hali ishlamaydi", "Рассылки пока не работают", "Broadcasts aren't available yet"],
   broadcastsSub: [
-    "Ular Telegram yoki WhatsApp ulangandan keyin kerak bo'ladi.",
-    "Они понадобятся, когда будет подключён Telegram или WhatsApp.",
-    "They need a connected messenger such as Telegram or WhatsApp.",
+    "Ko'p odamga birdaniga xabar yuborish keyinroq qo'shiladi.",
+    "Отправку сообщений сразу многим людям мы добавим позже.",
+    "Sending a message to many people at once will be added later.",
   ],
   integrationsSub: [
     "Tashqi tizimlar hali ulanmagan. Hozircha ma'lumotni fayl qilib yuklang yoki skript orqali bering.",
@@ -296,6 +327,11 @@ const STRINGS = {
   err_knowledge_full: ["Bilimlar bazasi to'lgan. Avval keraksizini o'chiring.", "База знаний заполнена. Сначала удалите лишнее.", "The knowledge base is full. Delete something first."],
   err_bad_url: ["Manzil noto'g'ri. U https:// bilan boshlanib, ochiq saytga olib borishi kerak.", "Неверный адрес. Он должен начинаться с https:// и вести на открытый сайт.", "That address doesn't work. It has to start with https:// and lead to a public website."],
   err_site_unreachable: ["Sahifani ochib bo'lmadi", "Не удалось открыть страницу", "The page couldn't be opened"],
+  err_telegram_token: ["Token noto'g'ri yoki bekor qilingan. @BotFather'dan yangisini oling.", "Токен неверный или отозван. Возьмите новый у @BotFather.", "The token is wrong or was revoked. Get a new one from @BotFather."],
+  err_telegram_in_use: ["Bu botdan boshqa dastur yoki yordamchi foydalanyapti. @BotFather'da yangi bot yarating.", "Этого бота использует другая программа или ассистент. Создайте нового в @BotFather.", "Another program or assistant is using this bot. Create a new one in @BotFather."],
+  err_telegram_network: ["Telegram javob bermayapti. Server api.telegram.org'ga ulana olishini tekshiring.", "Telegram не отвечает. Проверьте, что серверу доступен api.telegram.org.", "Telegram isn't responding. Check that the server can reach api.telegram.org."],
+  err_telegram_blocked: ["Yuborilmadi: foydalanuvchi botni bloklagan.", "Не отправлено: пользователь заблокировал бота.", "Not sent: the user has blocked the bot."],
+  err_telegram_not_connected: ["Yuborilmadi: Telegram bot uzilgan.", "Не отправлено: бот Telegram отключён.", "Not sent: the Telegram bot is disconnected."],
   err_empty_site: ["Sahifada matn topilmadi", "На странице не нашлось текста", "The page has no text"],
 } satisfies Record<string, [uz: string, ru: string, en: string]>;
 

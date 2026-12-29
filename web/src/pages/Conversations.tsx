@@ -8,6 +8,10 @@ import { Empty, Loading, Page, Tabs, useAction } from "../ui.tsx";
 
 type Filter = "all" | "operator" | "unread";
 
+/** Website visitors only have a number; people from Telegram have a name. */
+const visitorName = ({ visitor }: ConversationSummary, label: string) =>
+  visitor.startsWith("#") ? `${label} ${visitor}` : visitor;
+
 export function Conversations({ assistant }: PageProps) {
   const { t } = useI18n();
   const { time } = useFormat();
@@ -60,7 +64,7 @@ export function Conversations({ assistant }: PageProps) {
                 <li key={c.id}>
                   <Link to={`/conversations/${c.id}`} className={c.id === id ? "active" : ""}>
                     <span className="thread-top">
-                      <b>{t("visitor")} {c.visitor}</b>
+                      <b className="ellipsis">{visitorName(c, t("visitor"))}</b>
                       {Boolean(c.unread) && <span className="unread-dot" role="img" aria-label={t("unread")} />}
                       <span className="muted">{time(c.updated_at)}</span>
                     </span>
@@ -111,7 +115,7 @@ function Thread({ conversation, onChange }: { conversation: ConversationSummary;
       <div className="thread-header">
         <Link to="/conversations" className="icon-button thread-back" aria-label={t("back")}><ArrowLeft size={18} /></Link>
         <div className="grow">
-          <b>{t("visitor")} {conversation.visitor}</b>
+          <b>{visitorName(conversation, t("visitor"))}</b>
           <div className="muted ellipsis">{conversation.lang.toUpperCase()}{conversation.page_url && ` · ${conversation.page_url}`}</div>
         </div>
         <button className="button" disabled={busy} onClick={() => setMode(byOperator ? "ai" : "operator")}>

@@ -1,14 +1,17 @@
 import { ArrowRight, Camera, Globe, Phone, Send } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api } from "../api.ts";
+import { api, useApi, type TelegramStatus } from "../api.ts";
 import type { PageProps } from "../App.tsx";
-import { useI18n } from "../i18n.tsx";
-import { CodeBlock, Dialog, Page, useAction } from "../ui.tsx";
+import { errorKey, useI18n } from "../i18n.tsx";
+import { CodeBlock, Dialog, Loading, Page, useAction } from "../ui.tsx";
 
 export function Channels(props: PageProps) {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
+  const path = `/admin/assistants/${props.assistant.id}/telegram`;
+  const telegram = useApi<TelegramStatus>(path, 5000);
+  const status = telegram.data;
   return (
     <Page title={t("channels")}>
       <p className="muted lead">{t("channelsSub")}</p>
@@ -21,7 +24,21 @@ export function Channels(props: PageProps) {
           <p className="muted">{t("siteChannelSub")}</p>
           <button className="button primary" onClick={() => setParams({ install: "" })}>{t("connect")} <ArrowRight size={17} /></button>
         </div>
-        {([["Telegram", Send], ["WhatsApp", Phone], ["Instagram", Camera]] as const).map(([name, Icon]) => (
+        <div className="card">
+          <div className="card-top">
+            <span className="tile-icon"><Send size={24} /></span>
+            <div><h2>Telegram</h2>
+              {!status?.connected ? <span className="pill">{t("notConnected")}</span>
+                : status.error ? <span className="pill warn">{t("hasProblem")}</span>
+                : <span className="pill good">{t("connected")}: @{status.username}</span>}
+            </div>
+          </div>
+          <p className="muted">{t("telegramSub")}</p>
+          <button className="button primary" onClick={() => setParams({ telegram: "" })}>
+            {status?.connected ? t("manage") : t("connect")} <ArrowRight size={17} />
+          </button>
+        </div>
+        {([["WhatsApp", Phone], ["Instagram", Camera]] as const).map(([name, Icon]) => (
           <div className="card" key={name}>
             <div className="card-top">
               <span className="tile-icon"><Icon size={24} /></span>
@@ -30,6 +47,7 @@ export function Channels(props: PageProps) {
           </div>
         ))}
       </div>
+      {params.has("telegram") && <TelegramDialog path={path} status={status} error={telegram.error} reload={telegram.reload} onClose={() => setParams({})} />}
       {params.has("install") && <Install {...props} onClose={() => setParams({})} />}
     </Page>
   );
@@ -61,6 +79,78 @@ function Install({ assistant, reload, onClose }: PageProps & { onClose: () => vo
           {Boolean(assistant.is_sample) && <a className="button" href="/demo.html" target="_blank" rel="noreferrer">{t("openDemo")}</a>}
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+function TelegramDialog({ path, status, error, reload, onClose }: {
+  path: string; status?: TelegramStatus; error?: string; reload: () => Promise<void>; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const { busy, run } = useAction();
+  const [token, setToken] = useState("");
+  const change = (method: string, to: string, body?: unknown) =>
+    run(async () => { await api(method, to, body); await reload(); });
+
+  if (!status) return <Dialog title="Telegram" onClose={onClose}><Loading error={error} retry={reload} /></Dialog>;
+  if (!status.connected) {
+    return (
+      <Dialog title="Telegram" text={t("telegramSteps")} onClose={onClose}>
+        <form className="form" onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => { await api("POST", path, { token: token.trim() }); setToken(""); await reload(); });
+        }}>
+          <label>{t("botToken")}
+            <input type="password" autoComplete="off" autoFocus value={token} onChange={(e) => setToken(e.target.value)} placeholder="123456789:AA…" />
+          </label>
+          <button className="button primary" disabled={busy || !token.trim()}>{t("connect")}</button>
+        </form>
+      </Dialog>
+    );
+  }
+  const labels = { pending: t("personPending"), approved: t("personApproved"), blocked: t("personBlocked") };
+  return (
+    <Dialog title="Telegram" onClose={onClose}>
+      <a className="text-link" href={`https://t.me/${status.username}`} target="_blank" rel="noreferrer">@{status.username}</a>
+      {status.error && <p className="notice" role="alert">{t(errorKey(status.error))}</p>}
+      <fieldset className="choices">
+        <legend>{t("telegramAccess")}</legend>
+        {([["approval", "accessApproval", "accessApprovalSub"], ["open", "accessOpen", "accessOpenSub"]] as const).map(([value, title, sub]) => (
+          <label className="check" key={value}>
+            <input type="radio" name="access" checked={status.access === value} disabled={busy} onChange={() => change("PATCH", path, { access: value })} />
+            <span>{t(title)}<span className="hint">{t(sub)}</span></span>
+          </label>
+        ))}
+      </fieldset>
+      <h3>{t("people")}</h3>
+      {!status.users.length && <p className="muted">{t("noPeople")}</p>}
+      <ul className="people">
+        {status.users.map((user) => {
+          const update = (body: object) => change("PATCH", `/admin/telegram-users/${encodeURIComponent(user.id)}`, body);
+          return (
+            <li key={user.id}>
+              <div className="row">
+                <div className="grow">
+                  <b className="ellipsis">{user.name || user.username || user.chat_id}</b>
+                  {user.username && <span className="muted"> @{user.username}</span>}
+                </div>
+                <span className={`pill${user.status === "approved" ? " good" : user.status === "pending" ? " warn" : ""}`}>{labels[user.status]}</span>
+              </div>
+              <div className="row wrap">
+                {user.status !== "approved" && <button className="button small primary" disabled={busy} onClick={() => update({ status: "approved" })}>{t("approve")}</button>}
+                {user.status !== "blocked" && <button className="button small" disabled={busy} onClick={() => update({ status: "blocked" })}>{t("block")}</button>}
+              </div>
+              {user.status === "approved" && (
+                <label className="check">
+                  <input type="checkbox" checked={Boolean(user.notify)} disabled={busy} onChange={(e) => update({ notify: e.target.checked })} />
+                  <span>{t("notifyPerson")}</span>
+                </label>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div><button className="button danger" disabled={busy} onClick={() => change("DELETE", path)}>{t("disconnect")}</button></div>
     </Dialog>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Assistant, Conversation, Knowledge, Lead, Message } from "../../server/db.ts";
+import type { Assistant, Conversation, Knowledge, Lead, Message, TelegramUser } from "../../server/db.ts";
 
 export type { Assistant, Conversation, Knowledge, Lead };
 export type KnowledgeSummary = Omit<Knowledge, "content"> & { size: number; preview: string };
@@ -14,6 +14,10 @@ export interface Overview {
   daily: { date: string; count: number }[];
   unanswered: { id: number; question: string; conversation_id: string; created_at: string }[];
 }
+
+export type TelegramStatus =
+  | { connected: false }
+  | { connected: true; username: string; access: "approval" | "open"; error: string; users: TelegramUser[] };
 
 export class ApiError extends Error {}
 

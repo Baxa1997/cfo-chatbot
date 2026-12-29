@@ -68,6 +68,27 @@ export interface Lead {
   created_at: string;
 }
 
+export interface TelegramBot {
+  assistant_id: string;
+  token: string;
+  username: string;
+  access: "approval" | "open";
+}
+
+export interface TelegramUser {
+  id: string;
+  assistant_id: string;
+  chat_id: number;
+  name: string;
+  username: string;
+  lang: Lang;
+  status: "pending" | "approved" | "blocked";
+  /** Gets a message when a conversation needs an operator. */
+  notify: number;
+  conversation_id: string | null;
+  created_at: string;
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS assistants (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, public_key TEXT NOT NULL UNIQUE,
@@ -108,6 +129,21 @@ CREATE TABLE IF NOT EXISTS leads (
   status TEXT NOT NULL, created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS leads_assistant ON leads(assistant_id, created_at);
+CREATE TABLE IF NOT EXISTS telegram_bots (
+  assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
+  token TEXT NOT NULL UNIQUE, username TEXT NOT NULL,
+  access TEXT NOT NULL DEFAULT 'approval'
+);
+CREATE TABLE IF NOT EXISTS telegram_users (
+  id TEXT PRIMARY KEY,
+  assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+  chat_id INTEGER NOT NULL, name TEXT NOT NULL, username TEXT NOT NULL,
+  lang TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  notify INTEGER NOT NULL DEFAULT 0,
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS telegram_users_conversation ON telegram_users(conversation_id);
 `;
 
 type Value = string | number | null;

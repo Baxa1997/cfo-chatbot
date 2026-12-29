@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Responder } from "./ai.ts";
 import { RateLimiter, type Auth } from "./auth.ts";
+import type { Chat } from "./chat.ts";
 import {
   now,
   type Assistant,
@@ -16,9 +17,11 @@ import {
   type Knowledge,
   type Lead,
   type Message,
+  type TelegramUser,
 } from "./db.ts";
 import { fetchPage, IngestError, textFromFile } from "./ingest.ts";
 import type { KnowledgeIndex } from "./rag.ts";
+import { TelegramError, type Telegram } from "./telegram.ts";
 
 export const KNOWLEDGE_LIMIT = 5_000_000;
 const HISTORY_LENGTH = 20;
@@ -104,12 +107,14 @@ interface Options {
   db: Db;
   index: KnowledgeIndex;
   responder: Responder;
+  chat: Chat;
+  telegram: Telegram;
   auth: Auth;
   secureCookie?: boolean;
   trustProxy?: boolean;
 }
 
-export function createApp({ db, index, responder, auth, secureCookie, trustProxy }: Options) {
+export function createApp({ db, index, responder, chat, telegram, auth, secureCookie, trustProxy }: Options) {
   const app = new Hono();
   const loginLimit = new RateLimiter(10, 10 * 60_000);
   const chatLimit = new RateLimiter(20, 60_000);
@@ -130,7 +135,7 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
 
   app.onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
-    if (error instanceof IngestError) return c.json({ error: error.message }, 400);
+    if (error instanceof IngestError || error instanceof TelegramError) return c.json({ error: error.message }, 400);
     console.error(error);
     return c.json({ error: "server_error" }, 500);
   });
@@ -152,14 +157,7 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
     return assistant;
   };
 
-  /** The conversation id is a random UUID that only the visitor's browser holds. */
-  const visitorConversation = (assistant: Assistant, id: string) =>
-    db.get<Conversation>(
-      "SELECT * FROM conversations WHERE id = ? AND assistant_id = ?",
-      id,
-      assistant.id,
-    );
-
+  // The conversation id is a random UUID that only the visitor's browser holds.
   const forVisitor = (m: Message) => ({ id: m.id, role: m.role, content: m.content });
 
   app.get("/api/widget/config", (c) => {
@@ -175,7 +173,7 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
 
   app.get("/api/widget/conversations/:id", (c) => {
     const assistant = assistantForKey(c, c.req.query("key") ?? "");
-    const conversation = visitorConversation(assistant, c.req.param("id"));
+    const conversation = chat.find(assistant, c.req.param("id"));
     if (!conversation) fail(404, "not_found");
     const messages = db.all<Message>(
       "SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id",
@@ -192,63 +190,14 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
     const pageContext = input.context ? JSON.stringify(input.context) : undefined;
     if (pageContext && pageContext.length > 20_000) fail(413, "context_too_large");
 
-    let conversation = input.conversationId
-      ? visitorConversation(assistant, input.conversationId)
-      : undefined;
-    if (!conversation) {
-      const id = randomUUID();
-      db.insert("conversations", {
-        id,
-        assistant_id: assistant.id,
-        visitor: `#${id.slice(0, 4).toUpperCase()}`,
-        lang: input.lang,
-        page_url: /^https?:\/\//i.test(input.page) ? input.page : "",
-        created_at: now(),
-        updated_at: now(),
-      });
-      conversation = visitorConversation(assistant, id)!;
-    }
-    const { id } = conversation;
-
-    const history = db
-      .all<Message>(
-        "SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
-        id,
-        HISTORY_LENGTH,
-      )
-      .reverse();
-    const question = db.addMessage(id, "user", input.text);
-    db.update("conversations", id, { unread: 1, updated_at: now(), lang: input.lang });
-
-    // While an operator has the conversation, the AI stays out of it.
-    if (conversation.mode === "ai") {
-      const answer = await responder.answer({
-        assistant,
-        text: input.text,
-        lang: input.lang,
-        history,
-        pageContext,
-      });
-      // An operator may have taken over while the answer was being written.
-      const current = visitorConversation(assistant, id);
-      if (current?.mode === "ai") {
-        db.addMessage(id, "assistant", answer.text, {
-          answered: answer.answered,
-          sources: answer.sources,
-        });
-        db.update("conversations", id, {
-          updated_at: now(),
-          needs_operator: Number(answer.needsOperator || Boolean(current.needs_operator)),
-        });
-      }
-    }
-
-    const messages = db.all<Message>(
-      "SELECT * FROM messages WHERE conversation_id = ? AND id >= ? ORDER BY id",
-      id,
-      question.id,
-    );
-    return c.json({ conversationId: id, messages: messages.map(forVisitor) });
+    const { conversationId, messages } = await chat.receive(assistant, {
+      conversationId: input.conversationId,
+      text: input.text,
+      lang: input.lang,
+      page: /^https?:\/\//i.test(input.page) ? input.page : "",
+      pageContext,
+    });
+    return c.json({ conversationId, messages: messages.map(forVisitor) });
   });
 
   app.post("/api/widget/leads", async (c) => {
@@ -258,7 +207,7 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
     if (!leadLimit.allow(clientIp(c))) fail(429, "too_many_requests");
     if (!input.name && !input.contact && !input.request) fail(400, "invalid_input");
     const conversation =
-      input.conversationId && visitorConversation(assistant, input.conversationId);
+      input.conversationId && chat.find(assistant, input.conversationId);
     db.insert("leads", {
       id: randomUUID(),
       assistant_id: assistant.id,
@@ -324,6 +273,7 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
 
   admin.delete("/assistants/:id", (c) => {
     const { id } = one<Assistant>("assistants", c.req.param("id"));
+    telegram.stop(id);
     db.run("DELETE FROM assistants WHERE id = ?", id);
     index.invalidate(id);
     return c.json({ ok: true });
@@ -434,6 +384,8 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
   admin.post("/conversations/:id/reply", async (c) => {
     const { id } = one<Conversation>("conversations", c.req.param("id"));
     const input = await body(c, z.object({ text: text(4000).min(1) }));
+    // Sent first, so a reply that didn't arrive isn't shown as sent.
+    await telegram.deliver(id, input.text);
     db.addMessage(id, "operator", input.text);
     db.update("conversations", id, { mode: "operator", needs_operator: 0, updated_at: now() });
     return c.json({ ok: true });
@@ -553,6 +505,38 @@ export function createApp({ db, index, responder, auth, secureCookie, trustProxy
     const entry = one<Knowledge>("knowledge", c.req.param("id"));
     db.run("DELETE FROM knowledge WHERE id = ?", entry.id);
     index.invalidate(entry.assistant_id);
+    return c.json({ ok: true });
+  });
+
+  // Telegram
+
+  admin.get("/assistants/:id/telegram", (c) => c.json(telegram.status(c.req.param("id"))));
+
+  admin.post("/assistants/:id/telegram", async (c) => {
+    const { id } = one<Assistant>("assistants", c.req.param("id"));
+    await telegram.connect(id, (await body(c, z.object({ token: text(200) }))).token);
+    return c.json(telegram.status(id));
+  });
+
+  admin.patch("/assistants/:id/telegram", async (c) => {
+    const { access } = await body(c, z.object({ access: z.enum(["approval", "open"]) }));
+    const id = c.req.param("id");
+    db.run("UPDATE telegram_bots SET access = ? WHERE assistant_id = ?", access, id);
+    return c.json(telegram.status(id));
+  });
+
+  admin.delete("/assistants/:id/telegram", (c) => {
+    telegram.disconnect(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  admin.patch("/telegram-users/:id", async (c) => {
+    const user = one<TelegramUser>("telegram_users", c.req.param("id"));
+    const change = z.object({
+      status: z.enum(["approved", "blocked"]).optional(),
+      notify: z.boolean().optional(),
+    });
+    await telegram.setUser(user, await body(c, change));
     return c.json({ ok: true });
   });
 

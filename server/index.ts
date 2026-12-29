@@ -4,14 +4,21 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Responder } from "./ai.ts";
 import { createApp } from "./app.ts";
 import { Auth } from "./auth.ts";
+import { Chat } from "./chat.ts";
 import { Db } from "./db.ts";
 import { KnowledgeIndex } from "./rag.ts";
 import { seedSample } from "./seed.ts";
+import { Telegram } from "./telegram.ts";
 
 const port = Number(process.env.PORT) || 3000;
 const db = new Db(process.env.DATA_DIR || "./data");
 const index = new KnowledgeIndex(db);
 const responder = new Responder(index);
+const chat = new Chat(db, responder);
+const telegram = new Telegram(db, chat, {
+  apiUrl: process.env.TELEGRAM_API_URL,
+  publicUrl: process.env.PUBLIC_URL,
+});
 
 if (process.env.SEED_SAMPLE !== "0" && !db.get("SELECT id FROM assistants LIMIT 1")) {
   seedSample(db);
@@ -21,10 +28,14 @@ const app = createApp({
   db,
   index,
   responder,
+  chat,
+  telegram,
   auth: new Auth(process.env.ADMIN_PASSWORD),
   secureCookie: process.env.PUBLIC_URL?.startsWith("https://"),
   trustProxy: process.env.TRUST_PROXY === "1",
 });
+
+telegram.startAll();
 
 app.use("*", serveStatic({ root: "./dist" }));
 app.get("*", serveStatic({ path: "./dist/index.html" }));

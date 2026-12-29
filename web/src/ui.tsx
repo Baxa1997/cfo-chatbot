@@ -92,6 +92,7 @@ export function Loading({ error, retry }: { error?: string; retry?: () => void }
   return <div className="loading" role="status"><Loader2 className="spin" size={20} /> {t("loading")}</div>;
 }
 
+/** An empty text takes the current message away. */
 type Notify = (text: string, kind?: "ok" | "error") => void;
 const NotifyContext = createContext<Notify>(() => {});
 
@@ -103,11 +104,20 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [note]);
   return (
-    <NotifyContext value={(text, kind = "ok") => setNote({ text, kind, id: Date.now() })}>
+    <NotifyContext value={(text, kind = "ok") => setNote(text ? { text, kind, id: Date.now() } : null)}>
       {children}
-      <div className="toasts" role="status">{note && <div className={`toast ${note.kind}`}>{note.text}</div>}</div>
+      <div className="toasts" role="status">{note && <Toast key={note.id} {...note} />}</div>
     </NotifyContext>
   );
+}
+
+/** A popover, because nothing else can appear above an open modal dialog. */
+function Toast({ text, kind }: { text: string; kind: "ok" | "error" }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.showPopover();
+  }, []);
+  return <div ref={ref} popover="manual" className={`toast ${kind}`}>{text}</div>;
 }
 
 /** Runs a server action; reports failure to the user and returns whether it worked. */
@@ -117,6 +127,7 @@ export function useAction() {
   const [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<unknown>, success?: string): Promise<boolean> => {
     setBusy(true);
+    notify("");
     try {
       await action();
       if (success) notify(success);

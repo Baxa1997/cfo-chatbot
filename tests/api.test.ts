@@ -3,9 +3,11 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { Responder } from "../server/ai.ts";
 import { createApp, csvCell, originAllowed } from "../server/app.ts";
 import { Auth } from "../server/auth.ts";
+import { Chat } from "../server/chat.ts";
 import { Db, type Assistant } from "../server/db.ts";
 import { KnowledgeIndex } from "../server/rag.ts";
 import { seedSample } from "../server/seed.ts";
+import { Telegram } from "../server/telegram.ts";
 
 vi.stubEnv("ANTHROPIC_API_KEY", "");
 vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "");
@@ -20,7 +22,10 @@ async function start(client?: Anthropic) {
   db = new Db(":memory:");
   seedSample(db);
   const index = new KnowledgeIndex(db);
-  app = createApp({ db, index, responder: new Responder(index, client), auth: new Auth("secret") });
+  const responder = new Responder(index, client);
+  const chat = new Chat(db, responder);
+  const telegram = new Telegram(db, chat);
+  app = createApp({ db, index, responder, chat, telegram, auth: new Auth("secret") });
   const login = await call("POST", "/api/login", { password: "secret" });
   cookie = login.headers.get("set-cookie")!.split(";")[0];
   assistant = db.get<Assistant>("SELECT * FROM assistants")!;

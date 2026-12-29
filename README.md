@@ -5,7 +5,7 @@ The interface and the chat work in Uzbek, Russian and English.
 
 | Part | Folder | What it does |
 |---|---|---|
-| Server | `server/` | Chat API, search over the knowledge base, SQLite storage |
+| Server | `server/` | Chat API, Telegram bots, search over the knowledge base, SQLite storage |
 | Dashboard | `web/` | React app: conversations, requests, knowledge base, settings |
 | Widget | `widget/` | The chat itself, built into a single `widget.js` |
 
@@ -55,6 +55,22 @@ CfoChatbot.close();
 
 `CfoChatbot` exists once `widget.js` has loaded, for example in the page's `load` event.
 
+## Telegram
+
+1. In Telegram, open @BotFather, send `/newbot` and copy the token.
+2. In the dashboard, open **Channels → Telegram** and paste it.
+3. Send the bot `/start`, then approve yourself in the same place.
+
+New people get no answers until you approve them. You can open the bot to everyone, but then anyone who
+finds it can ask about everything in the knowledge base. It answers in private chats only, not in groups.
+`/new` starts a new conversation.
+
+Conversations appear in the dashboard next to those from the website, and an operator's reply goes back
+to Telegram. Tick "Notify when an operator is needed" for the people who should hear about waiting users.
+
+The server asks Telegram for new messages, so it needs no public address, only access to
+`api.telegram.org`. Run one copy of the server: two copies would compete for the same bot.
+
 ## How an answer is made
 
 1. If the question is the same as an "exact answer" entry, that reply is returned as is.
@@ -74,4 +90,4 @@ CfoChatbot.close();
 - Questions, the matching passages and the page's figures are sent to the Claude API. The default
   model, Claude Opus 5.6, needs 30-day data retention at Anthropic.
 - Serve it over HTTPS and set `PUBLIC_URL` to that address, so the login cookie is marked secure.
-- Back up `DATA_DIR`. It holds everything, unencrypted.
+- Back up `DATA_DIR`. It holds everything, including Telegram bot tokens, unencrypted.

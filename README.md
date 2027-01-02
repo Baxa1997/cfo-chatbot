@@ -5,25 +5,36 @@ The interface and the chat work in Uzbek, Russian and English.
 
 | Part | Folder | What it does |
 |---|---|---|
-| Server | `server/` | Chat API, the CFO.uz app's chat, Telegram bots, search over the knowledge base, SQLite storage |
+| Server | `backend/` | Python (FastAPI): chat API, the CFO.uz app's chat, Telegram bots, search over the knowledge base, SQLite storage |
 | Dashboard | `web/` | React app: conversations, requests, knowledge base, test questions, staff, settings |
 | Widget | `widget/` | The chat itself, built into a single `widget.js` |
 
 ## Run it
 
-Needs Node.js 22.18 or newer, and about 1.5 GB of free memory for the search model.
+Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python and the libraries by
+itself, and about 1.5 GB of free memory for the search model. Node.js 22.18 or newer builds the dashboard and the
+chat; the server runs without it.
 
 ```sh
 npm install
 cp .env.example .env   # set ADMIN_PASSWORD
 npm run build
-npm start              # http://localhost:3000
+npm start              # http://localhost:3000, the same as: uv run --project backend cfo-chatbot
 ```
+
+Start it from this folder: `.env`, `data` and `dist` are looked for where it is started.
 
 The first start creates a sample project with made-up data. Open `/demo.html` to see the chat on a page.
 
-For development, `npm run dev` starts the dashboard on http://localhost:5173 and reloads on changes.
-`npm test` runs the tests, and `npm run eval:search` measures the search.
+For development, `npm run dev` starts the dashboard on http://localhost:5173 and reloads on changes. It expects the
+server on port 3000; for another port, set `API_URL`, for example `API_URL=http://localhost:8000 npm run dev`.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Runs the server's tests |
+| `npm run check:api` | Checks the server's code (ruff, pyright) |
+| `npm run typecheck` | Checks the dashboard's and the chat's code |
+| `npm run eval:search` | Measures the search |
 
 ## Connect Claude
 
@@ -86,7 +97,7 @@ How it works:
 - Edit the articles in CFO.uz. A copy changed here is replaced at the next update.
 - One person can ask 30 questions in ten minutes.
 
-`POST` and `GET /api/guide/chat` in `server/app.ts` are the whole interface, for another app with a chat of its own.
+`POST` and `GET /api/guide/chat` in `backend/cfo_chatbot/api/guide.py` are the whole interface, for another app with a chat of its own.
 
 ## Telegram
 
@@ -153,12 +164,14 @@ its download host into `DATA_DIR/models`. Every downloaded file is checked again
 - New texts are prepared in the background, about five passages per second on four processor cores. The
   largest possible knowledge base takes 15 to 20 minutes. Until then, unfinished texts are found by words only.
 - If the model can't be loaded, the search goes by words only, the knowledge base page says so, and the
-  server tries again every five minutes. There is no version of the model runtime for Intel Macs.
-- A server without internet access can get the three files listed in `server/embed.ts` by hand: put them in
+  server tries again every five minutes.
+- The model runtime exists for Linux (Debian, Ubuntu and others with glibc 2.28 or newer, not Alpine), Windows and
+  Macs with Apple silicon. On an Intel Mac the server can't be installed.
+- A server without internet access can get the two files listed in `backend/cfo_chatbot/embed.py` by hand: put them in
   `DATA_DIR/models/<revision>/`. To use a mirror, set `HF_ENDPOINT`.
 - `SEARCH_BY_MEANING=0` turns it off and saves the memory.
 
-`tests/search` holds 100 made-up questions in Uzbek, Russian and English about 40 documents. How often the right
+`backend/tests/search` holds 100 made-up questions in Uzbek, Russian and English about 40 documents. How often the right
 document is among the six passages that Claude gets, for the 50 questions that were not used for tuning:
 
 | | By words only | By words and meaning |

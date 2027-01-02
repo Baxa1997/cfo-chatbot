@@ -1,6 +1,6 @@
 {
   "name": "cfo-chatbot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,26 +8,16 @@
   },
   "scripts": {
     "dev": "concurrently -k -n api,web,widget \"npm:dev:api\" \"npm:dev:web\" \"npm:dev:widget\"",
-    "dev:api": "node --watch server/index.ts",
+    "dev:api": "uv run --project backend cfo-chatbot --reload",
     "dev:web": "vite",
     "dev:widget": "esbuild widget/widget.ts --bundle --format=iife --target=es2020 --outfile=web/public/widget.js --watch=forever",
     "build": "npm run typecheck && npm run build:widget && vite build",
     "build:widget": "esbuild widget/widget.ts --bundle --minify --format=iife --target=es2020 --outfile=web/public/widget.js",
-    "start": "node server/index.ts",
+    "start": "uv run --project backend cfo-chatbot",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "eval:search": "node tests/search/run.ts"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
-    "@hono/node-server": "^2.2.0",
-    "@huggingface/tokenizers": "^0.3.0",
-    "hono": "^5.0.6",
-    "mammoth": "^1.13.1",
-    "onnxruntime-node": "^1.31.1",
-    "read-excel-file": "^9.3.33",
-    "unpdf": "^3.1.1",
-    "zod": "^4.6.7"
+    "test": "cd backend && uv run pytest",
+    "eval:search": "uv run --project backend python backend/tests/search/run.py",
+    "check:api": "cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright"
   },
   "devDependencies": {
     "@fontsource-variable/manrope": "^6.0.0",
@@ -42,7 +32,6 @@
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",
     "typescript": "^7.1.2",
-    "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.6"
   }
 }

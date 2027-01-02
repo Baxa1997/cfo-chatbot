@@ -9,7 +9,7 @@ import { Dialog, Empty, Loading, Page, Tabs, useAction } from "../ui.tsx";
 type Filter = "all" | "wrong" | "passed";
 type Draft = Pick<TestSummary, "question" | "expected"> & { known: boolean };
 
-/** Keyed by what the server calls them (server/evals.ts). */
+/** Keyed by what the server calls them (backend/cfo_chatbot/evals.py). */
 const REASONS: Record<string, StringKey> = {
   answered_unknown: "testAnsweredUnknown",
   no_answer: "testNoAnswer",

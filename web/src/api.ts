@@ -1,43 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { User } from "../../server/auth.ts";
-import type {
-  Assistant, Conversation, Knowledge, Lead, Message, Staff, TelegramUser, TestRun,
-} from "../../server/db.ts";
-import type { TestSummary } from "../../server/evals.ts";
-import type { IndexStatus } from "../../server/rag.ts";
 
-export type { Assistant, Conversation, IndexStatus, Knowledge, Lead, TestSummary };
-export type CurrentUser = Pick<User, "name" | "role">;
-export type StaffMember = Omit<Staff, "password"> & { projects: string[] };
-export type KnowledgeSummary = Omit<Knowledge, "content"> & { size: number; preview: string };
-export type ConversationSummary = Conversation & { last_message: string | null };
-export type ThreadMessage = Omit<Message, "sources"> & { sources: string[] };
-export interface Overview {
-  conversations: number;
-  replies: number;
-  answered: number;
-  waiting: number;
-  newLeads: number;
-  daily: { date: string; count: number }[];
-  unanswered: { id: number; question: string; conversation_id: string; created_at: string }[];
-}
-
-export type TelegramStatus =
-  | { connected: false }
-  | { connected: true; username: string; access: "approval" | "open"; error: string; users: TelegramUser[] };
-
-export type CfoStatus =
-  | { connected: false }
-  | { connected: true; syncedAt: string; error: string; articles: number; apis: string[] };
-
-export interface TestStatus {
-  limit: number;
-  live: boolean;
-  search: IndexStatus;
-  /** The latest first. */
-  runs: TestRun[];
-  questions: TestSummary[];
-}
+export type * from "./types.ts";
 
 export class ApiError extends Error {}
 

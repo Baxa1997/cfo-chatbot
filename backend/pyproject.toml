@@ -1,0 +1,58 @@
+[project]
+name = "cfo-chatbot"
+version = "0.2.0"
+description = "AI chat for CFO projects: API, search over the knowledge base, Telegram bots"
+requires-python = ">=3.12"
+dependencies = [
+  "anthropic>=2.25,<3",
+  "fastapi>=0.170,<0.171",
+  "httpx>=0.29,<0.30",
+  "mammoth>=1.13,<2",
+  "numpy>=2.6,<3",
+  "onnxruntime>=1.32,<2",
+  "openpyxl>=3.1.5,<4",
+  "pypdfium2>=5.16,<6",
+  "python-dotenv>=1.2,<2",
+  "python-multipart>=0.0.37",
+  "tokenizers>=1.0,<2",
+  "uvicorn>=0.58,<0.59",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2,<10", "pytest-asyncio>=1.5,<2", "ruff", "pyright"]
+
+[project.scripts]
+cfo-chatbot = "cfo_chatbot.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.8,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "SIM", "RUF"]
+ignore = [
+  "RUF001", "RUF002", "RUF003", # Uzbek and Russian letters that look like Latin ones.
+  "SIM108", # A long "x if y else z" is harder to read.
+]
+
+[tool.ruff.lint.per-file-ignores]
+"cfo_chatbot/ai.py" = ["E501"] # Prompts.
+"cfo_chatbot/sample.py" = ["E501"]
+"tests/search/cases.py" = ["E501"]
+
+[tool.pyright]
+include = ["cfo_chatbot", "tests"]
+extraPaths = ["tests"]
+venvPath = "."
+venv = ".venv"

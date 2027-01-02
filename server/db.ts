@@ -92,6 +92,53 @@ export interface TelegramUser {
   created_at: string;
 }
 
+/** Someone who signs in to the dashboard with a login of their own. */
+export interface Staff {
+  id: string;
+  name: string;
+  login: string;
+  /** "salt:hash" */
+  password: string;
+  /** An operator answers conversations. A manager can change everything in the project as well. */
+  role: "operator" | "manager";
+  created_at: string;
+}
+
+/** A question to check an assistant with. */
+export interface TestQuestion {
+  id: string;
+  assistant_id: string;
+  question: string;
+  /** What the right answer says. May be empty. */
+  expected: string;
+  /** 0 if the documents don't cover it, and the assistant has to say so. */
+  known: number;
+  created_at: string;
+}
+
+export interface TestRun {
+  id: number;
+  assistant_id: string;
+  total: number;
+  done: number;
+  passed: number;
+  started_at: string;
+  /** Empty while it runs. */
+  finished_at: string;
+}
+
+export interface TestResult {
+  run_id: number;
+  question_id: string;
+  status: "passed" | "failed" | "unchecked";
+  /** Why, when it is one of the fixed reasons (see server/evals.ts). */
+  code: string;
+  /** Why, in the words of the AI that compared the answers. */
+  note: string;
+  answer: string;
+  sources: string;
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS assistants (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, public_key TEXT NOT NULL UNIQUE,
@@ -161,6 +208,36 @@ CREATE TABLE IF NOT EXISTS cfo_articles (
   article_id TEXT NOT NULL, lang TEXT NOT NULL, summary TEXT NOT NULL, section TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS cfo_articles_article ON cfo_articles(article_id);
+CREATE TABLE IF NOT EXISTS staff (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
+  role TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS staff_projects (
+  staff_id TEXT NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+  PRIMARY KEY (staff_id, assistant_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS test_questions (
+  id TEXT PRIMARY KEY,
+  assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+  question TEXT NOT NULL, expected TEXT NOT NULL DEFAULT '', known INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS test_questions_assistant ON test_questions(assistant_id);
+CREATE TABLE IF NOT EXISTS test_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+  total INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, passed INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS test_runs_assistant ON test_runs(assistant_id, id);
+CREATE TABLE IF NOT EXISTS test_results (
+  run_id INTEGER NOT NULL REFERENCES test_runs(id) ON DELETE CASCADE,
+  question_id TEXT NOT NULL REFERENCES test_questions(id) ON DELETE CASCADE,
+  status TEXT NOT NULL, code TEXT NOT NULL, note TEXT NOT NULL,
+  answer TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]',
+  PRIMARY KEY (question_id, run_id)
+) WITHOUT ROWID;
 `;
 
 type Value = string | number | null | Uint8Array;

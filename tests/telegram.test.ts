@@ -5,6 +5,7 @@ import { Auth } from "../server/auth.ts";
 import { Cfo } from "../server/cfo.ts";
 import { Chat } from "../server/chat.ts";
 import { Db, type TelegramUser } from "../server/db.ts";
+import { Evals } from "../server/evals.ts";
 import { KnowledgeIndex } from "../server/rag.ts";
 import { seedSample } from "../server/seed.ts";
 import { splitMessage, Telegram } from "../server/telegram.ts";
@@ -26,12 +27,12 @@ beforeEach(async () => {
   const responder = new Responder(index);
   const chat = new Chat(db, responder);
   telegram = new Telegram(db, chat, { apiUrl: fake.url, publicUrl: "https://chat.example.com", retryMs: 20 });
-  const auth = new Auth("secret");
-  const app = createApp({ db, index, responder, chat, telegram, cfo: new Cfo(db, index), auth });
+  const auth = new Auth(db, "secret");
+  const app = createApp({ db, index, responder, chat, telegram, cfo: new Cfo(db, index), evals: new Evals(db, index, responder), auth });
   request = async (method, path, body) => {
     const response = await app.request(`/api/admin${path}`, {
       method,
-      headers: { "content-type": "application/json", cookie: `session=${auth.login("secret")}` },
+      headers: { "content-type": "application/json", cookie: `session=${auth.session()}` },
       body: body && JSON.stringify(body),
     });
     const text = await response.text();

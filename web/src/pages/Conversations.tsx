@@ -12,7 +12,7 @@ type Filter = "all" | "operator" | "unread";
 const visitorName = ({ visitor }: ConversationSummary, label: string) =>
   visitor.startsWith("#") ? `${label} ${visitor}` : visitor;
 
-export function Conversations({ assistant }: PageProps) {
+export function Conversations({ assistant, canManage }: PageProps) {
   const { t } = useI18n();
   const { time } = useFormat();
   const { id } = useParams();
@@ -56,7 +56,7 @@ export function Conversations({ assistant }: PageProps) {
           </div>
           {data.length === 0 ? (
             <Empty icon={Inbox} title={t("noConversations")} text={t("noConversationsSub")}>
-              <Link className="button" to="/channels">{t("installChat")}</Link>
+              {canManage && <Link className="button" to="/channels">{t("installChat")}</Link>}
             </Empty>
           ) : (
             <ul className="threads">

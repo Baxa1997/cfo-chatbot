@@ -9,6 +9,7 @@ import { Cfo } from "./cfo.ts";
 import { Chat } from "./chat.ts";
 import { Db } from "./db.ts";
 import { LocalEmbedder, MODEL } from "./embed.ts";
+import { Evals } from "./evals.ts";
 import { KnowledgeIndex } from "./rag.ts";
 import { seedSample } from "./seed.ts";
 import { Telegram } from "./telegram.ts";
@@ -39,7 +40,8 @@ const app = createApp({
   chat,
   telegram,
   cfo,
-  auth: new Auth(process.env.ADMIN_PASSWORD),
+  evals: new Evals(db, index, responder),
+  auth: new Auth(db, process.env.ADMIN_PASSWORD),
   secureCookie: process.env.PUBLIC_URL?.startsWith("https://"),
   trustProxy: process.env.TRUST_PROXY === "1",
 });

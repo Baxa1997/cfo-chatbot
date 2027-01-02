@@ -6,6 +6,7 @@ import { Auth } from "../server/auth.ts";
 import { Cfo, maskNumbers, readArticles, shorten } from "../server/cfo.ts";
 import { Chat } from "../server/chat.ts";
 import { Db, type Assistant, type Message } from "../server/db.ts";
+import { Evals } from "../server/evals.ts";
 import { KnowledgeIndex } from "../server/rag.ts";
 import { Telegram } from "../server/telegram.ts";
 import { fakeCfo } from "./fake-cfo.ts";
@@ -30,13 +31,13 @@ function start(client?: Anthropic) {
   const index = new KnowledgeIndex(db);
   const responder = new Responder(index, client);
   const chat = new Chat(db, responder);
-  const auth = new Auth("secret");
+  const auth = new Auth(db, "secret");
   cfo = new Cfo(db, index, { apis: fake.url, knowledgeApi: fake.url });
-  app = createApp({ db, index, responder, chat, telegram: new Telegram(db, chat), cfo, auth });
+  app = createApp({ db, index, responder, chat, telegram: new Telegram(db, chat), cfo, evals: new Evals(db, index, responder), auth });
   admin = async (method, path, body) =>
     (await app.request(`/api/admin${path}`, {
       method,
-      headers: { "content-type": "application/json", cookie: `session=${auth.login("secret")}` },
+      headers: { "content-type": "application/json", cookie: `session=${auth.session()}` },
       body: body && JSON.stringify(body),
     })).json();
 }

@@ -5,7 +5,7 @@ import type { PageProps } from "../App.tsx";
 import { LANGS, useI18n, type Lang } from "../i18n.tsx";
 import { Page, useAction } from "../ui.tsx";
 
-export function Settings({ assistant, reload }: PageProps) {
+export function Settings({ assistant, user, reload }: PageProps) {
   const { t } = useI18n();
   const { busy, run } = useAction();
   const navigate = useNavigate();
@@ -52,10 +52,12 @@ export function Settings({ assistant, reload }: PageProps) {
             <span>{t("collectLeads")}<span className="hint">{t("collectLeadsSub")}</span></span>
           </label>
         </section>
-        <section className="panel row wrap between">
-          <div><h2>{t("deleteAssistant")}</h2><p className="muted">{t("deleteAssistantSub")}</p></div>
-          <button className="button danger" disabled={busy} onClick={remove}>{t("delete")}</button>
-        </section>
+        {user.role === "owner" && (
+          <section className="panel row wrap between">
+            <div><h2>{t("deleteAssistant")}</h2><p className="muted">{t("deleteAssistantSub")}</p></div>
+            <button className="button danger" disabled={busy} onClick={remove}>{t("delete")}</button>
+          </section>
+        )}
       </div>
     </Page>
   );

@@ -6,7 +6,7 @@ The interface and the chat work in Uzbek, Russian and English.
 | Part | Folder | What it does |
 |---|---|---|
 | Server | `server/` | Chat API, the CFO.uz app's chat, Telegram bots, search over the knowledge base, SQLite storage |
-| Dashboard | `web/` | React app: conversations, requests, knowledge base, settings |
+| Dashboard | `web/` | React app: conversations, requests, knowledge base, test questions, staff, settings |
 | Widget | `widget/` | The chat itself, built into a single `widget.js` |
 
 ## Run it
@@ -103,6 +103,36 @@ to Telegram. Tick "Notify when an operator is needed" for the people who should 
 
 The server asks Telegram for new messages, so it needs no public address, only access to
 `api.telegram.org`. Run one copy of the server: two copies would compete for the same bot.
+
+## Staff accounts
+
+The main password (`ADMIN_PASSWORD`, with the login left empty) opens every project. Keep it to yourself and
+give everyone else an account under **Staff**. They see only the projects you tick for them:
+
+| | Operator | Manager | Main password |
+|---|---|---|---|
+| Conversations and requests | yes | yes | yes |
+| Knowledge base, test questions, channels, settings | | yes | yes |
+| Add and delete projects, manage staff | | | yes |
+
+- The password is shown once, when you set it. People can change their own in the menu at the top.
+- Changing someone's role or projects works at once. A new password or deleting the account logs them out.
+- From one address, a login can be tried 10 times in ten minutes, and all logins together 50 times.
+
+## Test questions
+
+Under **Test questions**, each project has its own list of up to 200 questions with their right answers. "Run the
+check" asks them all and shows how many passed, and which got worse since the last time. Run it after
+you change documents or instructions.
+
+- With a right answer: Claude compares the two by meaning.
+- Without one: it only checks that an answer was found.
+- "The assistant has to say that it doesn't know": for questions the documents don't cover, or about another
+  project. Any answer counts as wrong.
+
+A run sends Claude at least one request per question, and one more for each answer it compares, so 50 questions
+take about 100 requests. Test questions never appear in the conversations. Without Claude, a run only shows
+whether an answer was found.
 
 ## How an answer is made
 

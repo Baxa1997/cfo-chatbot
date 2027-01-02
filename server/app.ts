@@ -7,7 +7,7 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Responder } from "./ai.ts";
-import { RateLimiter, type Auth } from "./auth.ts";
+import { hashPassword, RateLimiter, type Auth, type User } from "./auth.ts";
 import { CfoError, maskNumbers, shorten, type Cfo } from "./cfo.ts";
 import type { Chat } from "./chat.ts";
 import {
@@ -19,8 +19,11 @@ import {
   type Knowledge,
   type Lead,
   type Message,
+  type Staff,
   type TelegramUser,
+  type TestQuestion,
 } from "./db.ts";
+import { QUESTION_LIMIT, type Evals } from "./evals.ts";
 import { fetchPage, IngestError, textFromFile } from "./ingest.ts";
 import type { KnowledgeIndex } from "./rag.ts";
 import { TelegramError, type Telegram } from "./telegram.ts";
@@ -82,6 +85,34 @@ const leadSchema = z.object({
   request: text(2000).default(""),
 });
 
+const passwordSchema = z.string().min(10).max(200);
+
+const staffSchema = z.object({
+  name: text(80).min(1),
+  login: text(100).toLowerCase().regex(/^[a-z0-9._@+-]{3,}$/),
+  password: passwordSchema,
+  role: z.enum(["operator", "manager"]),
+  projects: z.array(z.string().max(100)).max(1000),
+});
+
+const questionSchema = z.object({
+  question: text(1000).min(1),
+  expected: text(2000).default(""),
+  known: z.boolean().default(true),
+});
+
+/** What an operator may use in a project: sections of /assistants/:id. The rest is for its managers. */
+const OPERATOR_SECTIONS = new Set(["overview", "conversations", "leads", "leads.csv"]);
+
+/** What belongs to a project but has an address of its own, and who may use it. */
+const PARTS = new Map<string, { table: string; role: Staff["role"] }>([
+  ["conversations", { table: "conversations", role: "operator" }],
+  ["leads", { table: "leads", role: "operator" }],
+  ["knowledge", { table: "knowledge", role: "manager" }],
+  ["telegram-users", { table: "telegram_users", role: "manager" }],
+  ["tests", { table: "test_questions", role: "manager" }],
+]);
+
 function fail(status: 400 | 401 | 403 | 404 | 413 | 429 | 502 | 503, code: string): never {
   throw new HTTPException(status, { message: code });
 }
@@ -125,14 +156,19 @@ interface Options {
   chat: Chat;
   telegram: Telegram;
   cfo: Cfo;
+  evals: Evals;
   auth: Auth;
   secureCookie?: boolean;
   trustProxy?: boolean;
 }
 
-export function createApp({ db, index, responder, chat, telegram, cfo, auth, secureCookie, trustProxy }: Options) {
+export function createApp({
+  db, index, responder, chat, telegram, cfo, evals, auth, secureCookie, trustProxy,
+}: Options) {
   const app = new Hono();
   const loginLimit = new RateLimiter(10, 10 * 60_000);
+  // A whole office may sign in from one address.
+  const addressLimit = new RateLimiter(50, 10 * 60_000);
   const chatLimit = new RateLimiter(20, 60_000);
   const leadLimit = new RateLimiter(5, 10 * 60_000);
   const guideLimit = new RateLimiter(30, 10 * 60_000);
@@ -307,10 +343,7 @@ export function createApp({ db, index, responder, chat, telegram, cfo, auth, sec
 
   // ------------------------------------------------------------- Dashboard
 
-  app.post("/api/login", async (c) => {
-    if (!loginLimit.allow(clientIp(c))) fail(429, "too_many_requests");
-    const token = auth.login((await body(c, z.object({ password: z.string().max(500) }))).password);
-    if (!token) fail(401, "wrong_password");
+  const startSession = (c: Context, token: string) =>
     setCookie(c, COOKIE, token, {
       httpOnly: true,
       sameSite: "Strict",
@@ -318,6 +351,18 @@ export function createApp({ db, index, responder, chat, telegram, cfo, auth, sec
       path: "/",
       maxAge: 7 * 24 * 60 * 60,
     });
+
+  app.post("/api/login", async (c) => {
+    const ip = clientIp(c);
+    if (!addressLimit.allow(ip)) fail(429, "too_many_requests");
+    const { login, password } = await body(
+      c,
+      z.object({ login: text(100).toLowerCase().default(""), password: z.string().max(500) }),
+    );
+    if (!loginLimit.allow(`${ip} ${login}`)) fail(429, "too_many_requests");
+    const token = await auth.login(login, password);
+    if (!token) fail(401, login ? "wrong_login" : "wrong_password");
+    startSession(c, token);
     return c.json({ ok: true });
   });
 
@@ -326,9 +371,39 @@ export function createApp({ db, index, responder, chat, telegram, cfo, auth, sec
     return c.json({ ok: true });
   });
 
-  const admin = new Hono();
+  const projectsOf = (staffId: string) =>
+    db
+      .all<{ id: string }>("SELECT assistant_id id FROM staff_projects WHERE staff_id = ?", staffId)
+      .map((project) => project.id);
+
+  /**
+   * Whether a member of staff may make this request. Everything that isn't let through here is for the owner,
+   * so a new address is closed to staff until it is added. A project they have no part in looks as if it
+   * didn't exist.
+   */
+  const checkAccess = (user: User, method: string, path: string) => {
+    const [kind, id, section] = path.split("/").slice(3); // After "/api/admin/".
+    if (kind === "me") return;
+    if (kind === "assistants" && !id) return method === "GET" ? undefined : fail(403, "forbidden");
+
+    const part = PARTS.get(kind);
+    if (kind !== "assistants" && !part) fail(403, "forbidden");
+    const project = part
+      ? db.get<{ id: string }>(`SELECT assistant_id id FROM ${part.table} WHERE id = ?`, id ?? "")?.id
+      : id;
+    if (!project || !projectsOf(user.id).includes(project)) fail(404, "not_found");
+
+    if (!part && !section && method === "DELETE") fail(403, "forbidden");
+    const needs = part ? part.role : OPERATOR_SECTIONS.has(section) ? "operator" : "manager";
+    if (needs === "manager" && user.role !== "manager") fail(403, "forbidden");
+  };
+
+  const admin = new Hono<{ Variables: { user: User } }>();
   admin.use(async (c, next) => {
-    if (!auth.valid(getCookie(c, COOKIE))) fail(401, "login_required");
+    const user = auth.user(getCookie(c, COOKIE));
+    if (!user) fail(401, "login_required");
+    if (user.role !== "owner") checkAccess(user, c.req.method, c.req.path);
+    c.set("user", user);
     await next();
   });
 
@@ -338,12 +413,16 @@ export function createApp({ db, index, responder, chat, telegram, cfo, auth, sec
     return row;
   };
 
-  admin.get("/assistants", (c) =>
-    c.json({
+  admin.get("/assistants", (c) => {
+    const user = c.get("user");
+    const assistants = db.all<Assistant>("SELECT * FROM assistants ORDER BY created_at");
+    const own = user.role === "owner" ? undefined : projectsOf(user.id);
+    return c.json({
       live: responder.live,
-      assistants: db.all<Assistant>("SELECT * FROM assistants ORDER BY created_at"),
-    }),
-  );
+      user: { name: user.name, role: user.role },
+      assistants: own ? assistants.filter(({ id }) => own.includes(id)) : assistants,
+    });
+  });
 
   admin.post("/assistants", async (c) =>
     c.json(db.createAssistant(await body(c, assistantSchema.pick({ name: true })))),
@@ -638,6 +717,98 @@ export function createApp({ db, index, responder, chat, telegram, cfo, auth, sec
 
   admin.delete("/assistants/:id/cfo", (c) => {
     cfo.disconnect(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  // Test questions
+
+  admin.get("/assistants/:id/tests", (c) => c.json(evals.status(c.req.param("id"))));
+
+  admin.post("/assistants/:id/tests", async (c) => {
+    const { id } = one<Assistant>("assistants", c.req.param("id"));
+    const { questions } = await body(
+      c,
+      z.object({ questions: z.array(questionSchema).min(1).max(QUESTION_LIMIT) }),
+    );
+    if (!evals.add(id, questions)) fail(400, "too_many_questions");
+    return c.json(evals.status(id));
+  });
+
+  admin.post("/assistants/:id/tests/run", async (c) => {
+    const assistant = one<Assistant>("assistants", c.req.param("id"));
+    const { lang } = await body(c, z.object({ lang: langSchema }));
+    // Goes on in the background: with many questions it takes minutes.
+    void evals.start(assistant, { lang, appHelp: cfo.connected(assistant.id) });
+    return c.json(evals.status(assistant.id));
+  });
+
+  admin.patch("/tests/:id", async (c) => {
+    const { id } = one<TestQuestion>("test_questions", c.req.param("id"));
+    evals.change(id, await body(c, questionSchema));
+    return c.json({ ok: true });
+  });
+
+  admin.delete("/tests/:id", (c) => {
+    db.run("DELETE FROM test_questions WHERE id = ?", one<TestQuestion>("test_questions", c.req.param("id")).id);
+    return c.json({ ok: true });
+  });
+
+  // Staff
+
+  const staffList = () =>
+    db
+      .all<Staff>("SELECT * FROM staff ORDER BY created_at")
+      .map(({ password: _, ...person }) => ({ ...person, projects: projectsOf(person.id) }));
+
+  const saveStaff = async (
+    id: string,
+    { projects, password, ...person }: Partial<z.infer<typeof staffSchema>>,
+    save: (row: Record<string, string>) => void,
+  ) => {
+    const row = { ...person, ...(password && { password: await hashPassword(password) }) };
+    const taken = db.get<Staff>("SELECT * FROM staff WHERE login = ? AND id != ?", person.login ?? "", id);
+    if (taken) fail(400, "login_taken");
+    db.transaction(() => {
+      save(row);
+      if (!projects) return;
+      db.run("DELETE FROM staff_projects WHERE staff_id = ?", id);
+      for (const project of new Set(projects)) {
+        // One that was deleted in the meantime is left out.
+        db.run("INSERT INTO staff_projects SELECT ?, id FROM assistants WHERE id = ?", id, project);
+      }
+    });
+  };
+
+  admin.get("/staff", (c) => c.json(staffList()));
+
+  admin.post("/staff", async (c) => {
+    const id = randomUUID();
+    await saveStaff(id, await body(c, staffSchema), (row) =>
+      db.insert("staff", { ...row, id, created_at: now() }),
+    );
+    return c.json(staffList());
+  });
+
+  admin.patch("/staff/:id", async (c) => {
+    const { id } = one<Staff>("staff", c.req.param("id"));
+    await saveStaff(id, await body(c, staffSchema.partial()), (row) => db.update("staff", id, row));
+    return c.json(staffList());
+  });
+
+  admin.delete("/staff/:id", (c) => {
+    db.run("DELETE FROM staff WHERE id = ?", one<Staff>("staff", c.req.param("id")).id);
+    return c.json(staffList());
+  });
+
+  admin.post("/me/password", async (c) => {
+    const user = c.get("user");
+    // The owner's is set on the server.
+    if (user.role === "owner") fail(403, "forbidden");
+    if (!loginLimit.allow(`password ${user.id}`)) fail(429, "too_many_requests");
+    const input = await body(c, z.object({ current: z.string().max(500), password: passwordSchema }));
+    const token = await auth.changePassword(user.id, input.current, input.password);
+    if (!token) fail(400, "wrong_password");
+    startSession(c, token);
     return c.json({ ok: true });
   });
 

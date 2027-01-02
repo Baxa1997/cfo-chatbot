@@ -6,7 +6,7 @@ import type { PageProps } from "../App.tsx";
 import { useFormat, useI18n } from "../i18n.tsx";
 import { Empty, Loading, Page, Tabs, useAction } from "../ui.tsx";
 
-export function Leads({ assistant }: PageProps) {
+export function Leads({ assistant, canManage }: PageProps) {
   const { t } = useI18n();
   const { time } = useFormat();
   const { run } = useAction();
@@ -21,7 +21,7 @@ export function Leads({ assistant }: PageProps) {
     return (
       <Page title={t("leads")}>
         <Empty icon={ClipboardList} title={t("leadsOff")} text={t("leadsOffSub")}>
-          <Link className="button primary" to="/settings">{t("openSettings")}</Link>
+          {canManage && <Link className="button primary" to="/settings">{t("openSettings")}</Link>}
         </Empty>
       </Page>
     );

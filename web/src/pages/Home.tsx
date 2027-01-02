@@ -6,7 +6,7 @@ import { useFormat, useI18n } from "../i18n.tsx";
 import { Loading, Page, Tabs, useAction } from "../ui.tsx";
 
 export function Home(props: PageProps) {
-  return props.assistant.onboarded ? <Dashboard {...props} /> : <Onboarding {...props} />;
+  return props.assistant.onboarded || !props.canManage ? <Dashboard {...props} /> : <Onboarding {...props} />;
 }
 
 function Onboarding({ assistant, reload }: PageProps) {
@@ -41,7 +41,7 @@ function Onboarding({ assistant, reload }: PageProps) {
   );
 }
 
-function Dashboard({ assistant }: PageProps) {
+function Dashboard({ assistant, canManage }: PageProps) {
   const { t } = useI18n();
   const { number, day } = useFormat();
   const [days, setDays] = useState<"7" | "30" | "90">("30");
@@ -82,7 +82,7 @@ function Dashboard({ assistant }: PageProps) {
               <li key={q.id}>
                 <Link to={`/conversations/${q.conversation_id}`} className="grow">{q.question}</Link>
                 <span className="muted nowrap">{day(q.created_at)}</span>
-                <Link className="button small" to={`/knowledge/new?kind=qa&title=${encodeURIComponent(q.question)}`}>{t("addAnswer")}</Link>
+                {canManage && <Link className="button small" to={`/knowledge/new?kind=qa&title=${encodeURIComponent(q.question)}`}>{t("addAnswer")}</Link>}
               </li>
             ))}
           </ul>

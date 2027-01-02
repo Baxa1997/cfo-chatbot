@@ -106,6 +106,11 @@ CREATE TABLE IF NOT EXISTS knowledge (
   status TEXT NOT NULL DEFAULT 'draft', updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS knowledge_assistant ON knowledge(assistant_id);
+CREATE TABLE IF NOT EXISTS vectors (
+  knowledge_id TEXT NOT NULL REFERENCES knowledge(id) ON DELETE CASCADE,
+  hash TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL,
+  PRIMARY KEY (knowledge_id, hash)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY,
   assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
@@ -146,7 +151,7 @@ CREATE TABLE IF NOT EXISTS telegram_users (
 CREATE INDEX IF NOT EXISTS telegram_users_conversation ON telegram_users(conversation_id);
 `;
 
-type Value = string | number | null;
+type Value = string | number | null | Uint8Array;
 
 export class Db {
   readonly sql: DatabaseSync;

@@ -11,6 +11,8 @@ export class IngestError extends Error {}
 const TEXT_TYPES = ["txt", "md", "csv", "json"];
 export const FILE_TYPES = [...TEXT_TYPES, "pdf", "docx", "xlsx"];
 
+const noImages = mammoth.images.imgElement(async () => ({ src: "" }));
+
 export async function textFromFile(name: string, data: Buffer): Promise<string> {
   const type = name.split(".").pop()?.toLowerCase() ?? "";
   if (!FILE_TYPES.includes(type)) throw new IngestError("unsupported_file");
@@ -19,7 +21,9 @@ export async function textFromFile(name: string, data: Buffer): Promise<string> 
     if (type === "pdf") {
       text = (await extractText(new Uint8Array(data), { mergePages: true })).text;
     } else if (type === "docx") {
-      text = (await mammoth.extractRawText({ buffer: data })).value;
+      // Through HTML, because plain text would lose which row and column a figure belongs to.
+      const html = await mammoth.convertToHtml({ buffer: data }, { convertImage: noImages });
+      text = htmlToText(html.value);
     } else if (type === "xlsx") {
       const sheets = await readExcel(data);
       text = sheets.map(({ sheet, data: rows }) => `${sheet}\n${tableToText(rows)}`).join("\n\n");
@@ -66,26 +70,60 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
+function cell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).replace(/\s+/g, " ").trim();
+}
+
+/** A figure, as opposed to a name, a date or a year, any of which can be a column name. */
+const isFigure = (text: string) =>
+  /^[-+(]?\d[\d\s.,]*[)%]?$/.test(text) && !/^((19|20)\d\d|\d{4}-\d\d-\d\d)$/.test(text);
+
+/** Finds the column names. Reports often have a title above them, or two rows of names. */
+function readHeader(rows: string[][]): { titles: string[][]; names?: string[]; body: string[][] } {
+  const filled = (row: string[]) => row.filter(Boolean).length;
+  const width = Math.max(...rows.map(filled));
+  // The table itself starts at the first row that is mostly filled in.
+  const start = width > 1 ? rows.findIndex((row) => filled(row) * 2 > width) : rows.length;
+  const from = (names: number, count: number) => ({ titles: rows.slice(0, names), body: rows.slice(names + count) });
+  if (start === rows.length) return { titles: rows, body: [] };
+
+  const row = rows[start];
+  if (row.some(isFigure)) {
+    // Already data. The row above names the columns only if it reaches past the first one.
+    const above = rows[start - 1];
+    return above?.slice(1).some(Boolean) ? { ...from(start - 1, 1), names: above } : from(start, 0);
+  }
+
+  const next = rows[start + 1] ?? [];
+  const twoRows =
+    !next.some(isFigure) &&
+    next.some((name, i) => i > 0 && name && !row[i]) &&
+    rows.slice(start + 2).some((r) => r.some(isFigure));
+  if (!twoRows) return { ...from(start, 1), names: row };
+  // "III chorak" above "Reja" and "Fakt": a merged cell holds its text in its first column only.
+  let group = "";
+  const names = Array.from({ length: Math.max(row.length, next.length) }, (_, i) => {
+    group = row[i] || group;
+    return next[i] && next[i] !== row[i] ? `${group} ${next[i]}`.trim() : (row[i] ?? "");
+  });
+  return { ...from(start, 2), names };
+}
+
 /** Repeats the column names on every row, so a row still makes sense when the table is split. */
-export function tableToText(rows: unknown[][]): string {
-  const cell = (value: unknown) =>
-    value === null || value === undefined
-      ? ""
-      : value instanceof Date
-        ? value.toISOString().slice(0, 10)
-        : String(value);
-  const [header, ...body] = rows;
-  if (!header) return "";
-  if (!body.length) return header.map(cell).join(" | ");
-  return body
-    .map((row) =>
-      row
-        .map((value, i) => (cell(value) ? `${cell(header[i]) || `#${i + 1}`}: ${cell(value)}` : ""))
-        .filter(Boolean)
-        .join(" | "),
-    )
-    .filter(Boolean)
-    .join("\n");
+export function tableToText(table: unknown[][]): string {
+  const rows = table.map((row) => row.map(cell)).filter((row) => row.some(Boolean));
+  if (!rows.length) return "";
+  const { titles, names, body } = readHeader(rows);
+  const plain = (row: string[], separator: string) => row.filter(Boolean).join(separator);
+  return [
+    ...titles.map((row) => plain(row, " ")),
+    ...(names && !body.length ? [plain(names, " | ")] : []),
+    ...body.map((row) => {
+      if (!names) return plain(row, row.filter(Boolean).length === 2 ? ": " : " | ");
+      return plain(row.map((value, i) => value && `${names[i] || `#${i + 1}`}: ${value}`), " | ");
+    }),
+  ].join("\n");
 }
 
 const privateRanges = new BlockList();
@@ -183,10 +221,41 @@ const ENTITIES: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–",
 };
 
+/** Lays the cells out on a grid, because a merged cell moves the ones after it. */
+function htmlTable(html: string): string {
+  const grid: string[][] = [];
+  let room = 200_000; // Cells. A page can ask for far more with a few merged ones.
+  const tableRows = html.match(/<tr\b[\s\S]*?(?=<tr\b|$)/gi) ?? [];
+  tableRows.forEach((tr, y) => {
+    const row = (grid[y] ??= []);
+    let x = 0;
+    for (const [, attributes, content] of tr.matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)(?=<\/?t[dhr]\b|$)/gi)) {
+      const span = (name: string) =>
+        Math.min(100, Math.max(1, Number(new RegExp(`${name}\\s*=\\s*["']?(\\d+)`, "i").exec(attributes)?.[1]) || 1));
+      while (row[x] !== undefined) x++;
+      const text = htmlToText(content);
+      const width = span("colspan");
+      const height = Math.min(span("rowspan"), tableRows.length - y);
+      if ((room -= width * height) < 0) return;
+      for (let dy = 0; dy < height; dy++) {
+        // Down a merged cell its text applies to every row; across, to its first column.
+        for (let dx = 0; dx < width; dx++) (grid[y + dy] ??= [])[x + dx] = dx ? "" : text;
+      }
+      x += width;
+    }
+  });
+  return tableToText(grid.map((row) => Array.from(row)));
+}
+
+const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+
 export function htmlToText(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<(script|style|noscript|svg|head|nav|footer)\b[\s\S]*?<\/\1\s*>/gi, "")
+    // Innermost tables only: an outer one is page layout.
+    .replace(/<table\b(?:(?!<table\b)[\s\S])*?<\/table\s*>/gi, (table) => `<p></p>\n${escapeHtml(htmlTable(table))}\n<p></p>`)
+    .replace(/<h([1-6])\b[^>]*>/gi, (_, level: string) => `\n\n${"#".repeat(Number(level))} `)
     .replace(/<\/(td|th)>/gi, " | ")
     .replace(/<br\s*\/?>|<\/(p|div|li|tr|h[1-6]|section|article|table|ul|ol)>/gi, "\n")
     .replace(/<[^>]+>/g, "")

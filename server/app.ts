@@ -445,6 +445,7 @@ export function createApp({ db, index, responder, chat, telegram, auth, secureCo
   admin.get("/assistants/:id/knowledge", (c) =>
     c.json({
       limit: KNOWLEDGE_LIMIT,
+      search: index.status(c.req.param("id")),
       entries: db.all(
         `SELECT id, kind, title, source, priority, status, updated_at, LENGTH(content) size,
            substr(content, 1, 200) preview

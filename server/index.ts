@@ -1,4 +1,5 @@
 import "./env.ts"; // First, because other modules read process.env when they load.
+import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Responder } from "./ai.ts";
@@ -6,13 +7,18 @@ import { createApp } from "./app.ts";
 import { Auth } from "./auth.ts";
 import { Chat } from "./chat.ts";
 import { Db } from "./db.ts";
+import { LocalEmbedder, MODEL } from "./embed.ts";
 import { KnowledgeIndex } from "./rag.ts";
 import { seedSample } from "./seed.ts";
 import { Telegram } from "./telegram.ts";
 
 const port = Number(process.env.PORT) || 3000;
-const db = new Db(process.env.DATA_DIR || "./data");
-const index = new KnowledgeIndex(db);
+const dataDir = process.env.DATA_DIR || "./data";
+const db = new Db(dataDir);
+const index = new KnowledgeIndex(
+  db,
+  process.env.SEARCH_BY_MEANING === "0" ? undefined : new LocalEmbedder(MODEL, join(dataDir, "models")),
+);
 const responder = new Responder(index);
 const chat = new Chat(db, responder);
 const telegram = new Telegram(db, chat, {
@@ -35,6 +41,7 @@ const app = createApp({
   trustProxy: process.env.TRUST_PROXY === "1",
 });
 
+index.start();
 telegram.startAll();
 
 app.use("*", serveStatic({ root: "./dist" }));

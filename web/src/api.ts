@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Assistant, Conversation, Knowledge, Lead, Message, TelegramUser } from "../../server/db.ts";
 
 export type { Assistant, Conversation, Knowledge, Lead };
+export type { IndexStatus } from "../../server/rag.ts";
 export type KnowledgeSummary = Omit<Knowledge, "content"> & { size: number; preview: string };
 export type ConversationSummary = Conversation & { last_message: string | null };
 export type ThreadMessage = Omit<Message, "sources"> & { sources: string[] };

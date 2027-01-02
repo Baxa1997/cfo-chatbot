@@ -159,6 +159,16 @@ const STRINGS = {
   addKnowledge: ["Bilim qo'shish", "Добавить знания", "Add knowledge"],
   test: ["Sinash", "Проверить", "Test"],
   noKnowledge: ["Yordamchida javob berish uchun ma'lumot yo'q", "Ассистенту пока не из чего отвечать", "The assistant has nothing to answer from"],
+  searchPreparing: [
+    "Ma'no bo'yicha qidiruv tayyorlanmoqda. Ungacha yordamchi faqat so'zlar bo'yicha qidiradi. Tayyor:",
+    "Поиск по смыслу готовится. Пока ассистент ищет только по словам. Готово:",
+    "Search by meaning is being prepared. Until then the assistant searches by words only. Ready:",
+  ],
+  searchFailed: [
+    "Ma'no bo'yicha qidiruv ishlamayapti, yordamchi faqat so'zlar bo'yicha qidiradi. Sababi server jurnalida yozilgan.",
+    "Поиск по смыслу не работает, ассистент ищет только по словам. Причина записана в журнале сервера.",
+    "Search by meaning isn't working, so the assistant searches by words only. The server log says why.",
+  ],
   noKnowledgeSub: [
     "Hisobot yuklang, matn yozing yoki sayt qo'shing: yordamchi shular asosida javob beradi.",
     "Загрузите отчёт, напишите текст или добавьте сайт: ассистент будет отвечать по ним.",

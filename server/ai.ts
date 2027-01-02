@@ -69,10 +69,14 @@ const REPLY_FORMAT = {
   },
 };
 
-const SEARCH_TOOL: Anthropic.Beta.BetaTool = {
+const BY_MEANING =
+  "Search over the knowledge base, by meaning and by words. Documents may be in Uzbek, Russian or English, and a query in any of them finds all three. Look for one thing at a time, and name the period, department or document if you know it.";
+const BY_WORDS =
+  "Keyword search over the knowledge base. It matches words, not meaning, so put in the words the document itself would use. Documents may be in Uzbek, Russian or English: include the key terms in all three languages.";
+
+const searchTool = (byMeaning: boolean): Anthropic.Beta.BetaTool => ({
   name: "search_knowledge",
-  description:
-    "Keyword search over the knowledge base. It matches words, not meaning, so put in the words the document itself would use. Documents may be in Uzbek, Russian or English: include the key terms in all three languages.",
+  description: byMeaning ? BY_MEANING : BY_WORDS,
   strict: true,
   input_schema: {
     type: "object",
@@ -80,7 +84,7 @@ const SEARCH_TOOL: Anthropic.Beta.BetaTool = {
     required: ["query"],
     properties: { query: { type: "string" } },
   },
-};
+});
 
 const LANGUAGE_NAMES: Record<Lang, string> = {
   uz: "Uzbek (Latin script)",
@@ -141,7 +145,7 @@ export class Responder {
     if (exact) {
       return { text: exact.content, answered: true, needsOperator: false, sources: [exact.title] };
     }
-    if (!this.client) return this.demoAnswer(question);
+    if (!this.client) return await this.demoAnswer(question);
     try {
       return await this.askClaude(this.client, question);
     } catch (error) {
@@ -158,10 +162,16 @@ export class Responder {
     }
   }
 
-  /** Without credentials: the best passage word for word, or "not found". */
-  private demoAnswer({ assistant, text, lang }: Question): Answer {
-    const best = this.index.search(assistant.id, text, 1)[0];
-    if (!best || best.coverage < 0.5) {
+  /**
+   * Without credentials: the best passage word for word, or "not found". The limits
+   * come from tests/search, and lean towards "not found" over a passage about something else.
+   */
+  private async demoAnswer({ assistant, text, lang }: Question): Promise<Answer> {
+    const [best] = await this.index.search(assistant.id, text, 1);
+    const found =
+      best &&
+      (best.similarity === undefined ? best.coverage >= 0.5 : best.similarity >= 0.55 || best.coverage >= 0.7);
+    if (!found) {
       return { text: NOT_FOUND[lang], answered: false, needsOperator: true, sources: [] };
     }
     return { text: best.text, answered: true, needsOperator: false, sources: [best.title] };
@@ -170,15 +180,16 @@ export class Responder {
   private async askClaude(client: Anthropic, question: Question): Promise<Answer> {
     const { assistant, text, lang, history, pageContext } = question;
     const titles = new Map<string, string>();
-    const search = (query: string) => {
-      const passages = this.index.search(assistant.id, query);
+    const search = async (query: string) => {
+      const passages = await this.index.search(assistant.id, query);
       for (const p of passages) titles.set(p.knowledgeId, p.title);
       return formatPassages(passages);
     };
 
     // A short follow-up ("and in May?") only makes sense with the question before it.
     const previous = history.findLast((m) => m.role === "user")?.content ?? "";
-    const firstSearch = search(text.length < 60 ? `${text} ${previous}` : text);
+    const firstSearch = await search(text.length < 60 ? `${text} ${previous}` : text);
+    const tools = [searchTool(this.index.byMeaning(assistant.id))];
 
     const messages: Anthropic.Beta.BetaMessageParam[] = [
       ...history.map((m) => ({
@@ -208,7 +219,7 @@ export class Responder {
         system: [
           { type: "text", text: systemPrompt(assistant), cache_control: { type: "ephemeral" } },
         ],
-        tools: [SEARCH_TOOL],
+        tools,
         // The last round has to answer with what it has.
         tool_choice: { type: round === MAX_ROUNDS - 1 ? "none" : "auto" },
         output_config: { effort: "low", format: REPLY_FORMAT },
@@ -219,17 +230,19 @@ export class Responder {
         messages.push({ role: "assistant", content: response.content });
         messages.push({
           role: "user",
-          content: response.content
-            .filter((block) => block.type === "tool_use")
-            .map((block) => {
-              const input = z.object({ query: z.string() }).safeParse(block.input);
-              return {
-                type: "tool_result" as const,
-                tool_use_id: block.id,
-                content: input.success ? search(input.data.query) : "Invalid query.",
-                is_error: !input.success,
-              };
-            }),
+          content: await Promise.all(
+            response.content
+              .filter((block) => block.type === "tool_use")
+              .map(async (block) => {
+                const input = z.object({ query: z.string() }).safeParse(block.input);
+                return {
+                  type: "tool_result" as const,
+                  tool_use_id: block.id,
+                  content: input.success ? await search(input.data.query) : "Invalid query.",
+                  is_error: !input.success,
+                };
+              }),
+          ),
         });
         continue;
       }

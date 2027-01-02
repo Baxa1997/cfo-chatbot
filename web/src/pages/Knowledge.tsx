@@ -3,7 +3,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, useApi, type Knowledge as Entry, type KnowledgeSummary } from "../api.ts";
+import { api, useApi, type IndexStatus, type Knowledge as Entry, type KnowledgeSummary } from "../api.ts";
 import type { PageProps } from "../App.tsx";
 import { useFormat, useI18n } from "../i18n.tsx";
 import { Dialog, Empty, Loading, Page, Tabs, useAction } from "../ui.tsx";
@@ -24,7 +24,9 @@ export function Knowledge({ assistant }: PageProps) {
   const { day } = useFormat();
   const [filter, setFilter] = useState<Entry["kind"] | "all">("all");
   const [dialog, setDialog] = useState<"add" | "test" | null>(null);
-  const { data, error, reload } = useApi<{ limit: number; entries: KnowledgeSummary[] }>(`/admin/assistants/${assistant.id}/knowledge`);
+  const { data, error, reload } = useApi<{ limit: number; search: IndexStatus; entries: KnowledgeSummary[] }>(
+    `/admin/assistants/${assistant.id}/knowledge`, 5000,
+  );
   if (!data) return <Page title={t("knowledge")}><Loading error={error} retry={reload} /></Page>;
 
   const used = data.entries.reduce((sum, e) => sum + e.size, 0);
@@ -37,6 +39,10 @@ export function Knowledge({ assistant }: PageProps) {
         <button className="button primary" onClick={() => setDialog("add")}><Plus size={17} /> {t("addKnowledge")}</button>
       </>}>
       <div className="stack">
+        {data.search.total > 0 && data.search.state === "preparing" && (
+          <p className="notice">{t("searchPreparing")} {data.search.done} / {data.search.total}</p>
+        )}
+        {data.search.total > 0 && data.search.state === "failed" && <p className="notice">{t("searchFailed")}</p>}
         <div className="scroll-x">
           <Tabs label={t("knowledge")} value={filter} onChange={setFilter} items={[
             { value: "all", label: t("all"), count: data.entries.length },

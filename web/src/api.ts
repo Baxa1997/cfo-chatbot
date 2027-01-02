@@ -20,6 +20,10 @@ export type TelegramStatus =
   | { connected: false }
   | { connected: true; username: string; access: "approval" | "open"; error: string; users: TelegramUser[] };
 
+export type CfoStatus =
+  | { connected: false }
+  | { connected: true; syncedAt: string; error: string; articles: number; apis: string[] };
+
 export class ApiError extends Error {}
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {

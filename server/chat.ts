@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Responder } from "./ai.ts";
+import type { Answer, Responder, Task } from "./ai.ts";
 import { now, type Assistant, type Conversation, type Db, type Lang, type Message } from "./db.ts";
 
 const HISTORY_LENGTH = 20;
@@ -12,6 +12,7 @@ export interface Incoming {
   visitor?: string;
   page?: string;
   pageContext?: string;
+  tasks?: Task[];
   /** Called with the id of a new conversation before the answer is written. */
   onStart?: (conversationId: string) => void;
 }
@@ -36,7 +37,7 @@ export class Chat {
     );
   }
 
-  /** Stores the message and the reply; returns both, in order. */
+  /** Stores the message and the reply; returns both, in order, with what the AI said about its answer. */
   async receive(assistant: Assistant, input: Incoming) {
     const { db } = this;
     let conversation = input.conversationId ? this.find(assistant, input.conversationId) : undefined;
@@ -66,6 +67,7 @@ export class Chat {
     const question = db.addMessage(id, "user", input.text);
     db.update("conversations", id, { unread: 1, updated_at: now(), lang: input.lang });
 
+    let given: Answer | undefined;
     // While an operator has the conversation, the AI stays out of it.
     if (conversation.mode === "ai") {
       const answer = await this.responder.answer({
@@ -74,10 +76,12 @@ export class Chat {
         lang: input.lang,
         history,
         pageContext: input.pageContext,
+        tasks: input.tasks,
       });
       // An operator may have taken over while the answer was being written.
       const current = this.find(assistant, id);
       if (current?.mode === "ai") {
+        given = answer;
         db.addMessage(id, "assistant", answer.text, {
           answered: answer.answered,
           sources: answer.sources,
@@ -97,6 +101,6 @@ export class Chat {
       id,
       question.id,
     );
-    return { conversationId: id, messages };
+    return { conversationId: id, messages, answer: given };
   }
 }

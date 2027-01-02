@@ -241,6 +241,41 @@ const STRINGS = {
     "Anyone who can open the chat can ask about everything in the knowledge base. Use confidential data only in projects that require a login.",
   ],
 
+  // The CFO.uz web app
+  cfoApp: ["CFO.uz ilovasi", "Приложение CFO.uz", "CFO.uz app"],
+  cfoSub: [
+    "Ilovaning o'z chati va turlari savollarni shu yordamchiga yuboradi",
+    "Собственный чат и туры приложения отправляют вопросы этому ассистенту",
+    "The app's own chat and tours send their questions to this assistant",
+  ],
+  cfoIntro: [
+    "Yordamchi CFO.uz Bilimlar bazasidagi maqolalarni o'qib oladi va ilova chatidagi savollarga shular asosida javob beradi. Faqat ilovaga kirgan foydalanuvchilar so'ray oladi.",
+    "Ассистент скопирует статьи из Базы знаний CFO.uz и будет отвечать по ним в чате приложения. Спрашивать смогут только те, кто вошёл в приложение.",
+    "The assistant copies the articles of the CFO.uz Knowledge Base and answers from them in the app's chat. Only people who are signed in to the app can ask.",
+  ],
+  cfoStep1: ["1. cfo-web sozlamasiga qo'shing", "1. Добавьте в настройки cfo-web", "1. Add this to the cfo-web settings"],
+  cfoStep1Sub: [
+    "O'z kompyuteringizda .env.local fayliga, serverda esa ilovani yig'ish o'zgaruvchilariga.",
+    "На своём компьютере в файл .env.local, на сервере в переменные сборки приложения.",
+    "On your computer it goes into .env.local, on a server into the app's build variables.",
+  ],
+  cfoStep2: ["2. Manzilga ruxsat bering", "2. Разрешите адрес", "2. Allow the address"],
+  cfoStep2Sub: [
+    "cfo-web ichidagi index.html faylida connect-src ro'yxatida shu manzil bo'lishi kerak. Bo'lmasa, brauzer so'rovni to'xtatadi.",
+    "Этот адрес должен быть в списке connect-src в файле index.html проекта cfo-web. Иначе браузер заблокирует запрос.",
+    "This address has to be in the connect-src list in cfo-web's index.html. Otherwise the browser blocks the request.",
+  ],
+  cfoKnowledge: ["Bilimlar bazasi", "База знаний", "Knowledge Base"],
+  cfoKnowledgeSub: [
+    "Maqolalar har soatda yangilanadi. Ularni CFO.uz ichida tahrirlang: bu yerdagi matn keyingi yangilanishda almashadi.",
+    "Статьи обновляются каждый час. Редактируйте их в CFO.uz: текст, изменённый здесь, заменится при следующем обновлении.",
+    "The articles are updated every hour. Edit them in CFO.uz: text changed here is replaced at the next update.",
+  ],
+  cfoArticles: ["Maqolalar", "Статьи", "Articles"],
+  cfoDisconnect: ["Uzish", "Отключить", "Disconnect"],
+  updated: ["Yangilandi", "Обновлено", "Updated"],
+  updateNow: ["Hozir yangilash", "Обновить сейчас", "Update now"],
+
   // Telegram
   notConnected: ["Ulanmagan", "Не подключён", "Not connected"],
   connected: ["Ulangan", "Подключён", "Connected"],
@@ -342,6 +377,7 @@ const STRINGS = {
   err_telegram_network: ["Telegram javob bermayapti. Server api.telegram.org'ga ulana olishini tekshiring.", "Telegram не отвечает. Проверьте, что серверу доступен api.telegram.org.", "Telegram isn't responding. Check that the server can reach api.telegram.org."],
   err_telegram_blocked: ["Yuborilmadi: foydalanuvchi botni bloklagan.", "Не отправлено: пользователь заблокировал бота.", "Not sent: the user has blocked the bot."],
   err_telegram_not_connected: ["Yuborilmadi: Telegram bot uzilgan.", "Не отправлено: бот Telegram отключён.", "Not sent: the Telegram bot is disconnected."],
+  err_cfo_knowledge: ["CFO.uz Bilimlar bazasini o'qib bo'lmadi. Avvalgi maqolalar o'z joyida, bir soatdan keyin yana urinib ko'riladi.", "Не удалось прочитать Базу знаний CFO.uz. Прежние статьи на месте, следующая попытка через час.", "The CFO.uz Knowledge Base couldn't be read. The earlier articles are still in place, and the next try is in an hour."],
   err_empty_site: ["Sahifada matn topilmadi", "На странице не нашлось текста", "The page has no text"],
 } satisfies Record<string, [uz: string, ru: string, en: string]>;
 

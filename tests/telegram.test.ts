@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Responder } from "../server/ai.ts";
 import { createApp } from "../server/app.ts";
 import { Auth } from "../server/auth.ts";
+import { Cfo } from "../server/cfo.ts";
 import { Chat } from "../server/chat.ts";
 import { Db, type TelegramUser } from "../server/db.ts";
 import { KnowledgeIndex } from "../server/rag.ts";
@@ -26,7 +27,7 @@ beforeEach(async () => {
   const chat = new Chat(db, responder);
   telegram = new Telegram(db, chat, { apiUrl: fake.url, publicUrl: "https://chat.example.com", retryMs: 20 });
   const auth = new Auth("secret");
-  const app = createApp({ db, index, responder, chat, telegram, auth });
+  const app = createApp({ db, index, responder, chat, telegram, cfo: new Cfo(db, index), auth });
   request = async (method, path, body) => {
     const response = await app.request(`/api/admin${path}`, {
       method,

@@ -8,8 +8,10 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Responder } from "./ai.ts";
 import { RateLimiter, type Auth } from "./auth.ts";
+import { CfoError, maskNumbers, shorten, type Cfo } from "./cfo.ts";
 import type { Chat } from "./chat.ts";
 import {
+  KNOWLEDGE_LIMIT,
   now,
   type Assistant,
   type Conversation,
@@ -23,7 +25,6 @@ import { fetchPage, IngestError, textFromFile } from "./ingest.ts";
 import type { KnowledgeIndex } from "./rag.ts";
 import { TelegramError, type Telegram } from "./telegram.ts";
 
-export const KNOWLEDGE_LIMIT = 5_000_000;
 const HISTORY_LENGTH = 20;
 const COOKIE = "session";
 
@@ -59,6 +60,20 @@ const messageSchema = z.object({
   context: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** What the chat of the CFO.uz web app sends (src/modules/AIGuide/helpers/ai.ts there). */
+const guideSchema = z.object({
+  v: z.literal(1),
+  question: text(1000).min(1),
+  lang: langSchema,
+  api: z.string().max(200),
+  page: z.string().max(500).default(""),
+  conversation: z.uuid().optional(),
+  tasks: z
+    .array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,60}$/), title: text(300), about: text(1000) }))
+    .max(20)
+    .default([]),
+});
+
 const leadSchema = z.object({
   key: z.string().max(100),
   conversationId: z.uuid().optional(),
@@ -67,7 +82,7 @@ const leadSchema = z.object({
   request: text(2000).default(""),
 });
 
-function fail(status: 400 | 401 | 403 | 404 | 413 | 429, code: string): never {
+function fail(status: 400 | 401 | 403 | 404 | 413 | 429 | 502 | 503, code: string): never {
   throw new HTTPException(status, { message: code });
 }
 
@@ -109,16 +124,19 @@ interface Options {
   responder: Responder;
   chat: Chat;
   telegram: Telegram;
+  cfo: Cfo;
   auth: Auth;
   secureCookie?: boolean;
   trustProxy?: boolean;
 }
 
-export function createApp({ db, index, responder, chat, telegram, auth, secureCookie, trustProxy }: Options) {
+export function createApp({ db, index, responder, chat, telegram, cfo, auth, secureCookie, trustProxy }: Options) {
   const app = new Hono();
   const loginLimit = new RateLimiter(10, 10 * 60_000);
   const chatLimit = new RateLimiter(20, 60_000);
   const leadLimit = new RateLimiter(5, 10 * 60_000);
+  const guideLimit = new RateLimiter(30, 10 * 60_000);
+  const tokenLimit = new RateLimiter(30, 60_000);
 
   const clientIp = (c: Context) => {
     if (trustProxy) {
@@ -135,7 +153,7 @@ export function createApp({ db, index, responder, chat, telegram, auth, secureCo
 
   app.onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
-    if (error instanceof IngestError || error instanceof TelegramError) return c.json({ error: error.message }, 400);
+    if (error instanceof IngestError || error instanceof TelegramError || error instanceof CfoError) return c.json({ error: error.message }, 400);
     console.error(error);
     return c.json({ error: "server_error" }, 500);
   });
@@ -219,6 +237,72 @@ export function createApp({ db, index, responder, chat, telegram, auth, secureCo
       created_at: now(),
     });
     return c.json({ ok: true });
+  });
+
+  // ------------------------------------------- The chat of the CFO.uz web app
+
+  // The app has a chat of its own, so it uses this instead of the widget. Its users are signed in:
+  // a question comes with the person's CFO token, which is checked with the CFO API and not kept.
+  app.use("/api/guide/*", cors({ origin: "*", maxAge: 86400 }));
+
+  const operatorState = ({ mode, needs_operator }: Conversation) =>
+    mode === "operator" ? "active" : needs_operator ? "waiting" : "none";
+
+  app.post("/api/guide/chat", async (c) => {
+    const input = await body(c, guideSchema);
+    const assistant = assistantForKey(c, c.req.query("key") ?? "");
+    // The app takes a 503 to mean that there is no assistant, and stops asking until it is loaded again.
+    if (!cfo.connected(assistant.id)) fail(503, "not_connected");
+
+    const token = /^bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+    if (!token) fail(401, "login_required");
+    const api = input.api.replace(/\/+$/, "");
+    if (!cfo.known(token, api) && !tokenLimit.allow(clientIp(c))) fail(429, "too_many_requests");
+    const person = await cfo.check(token, api).catch((error) => {
+      if (error instanceof CfoError) throw error;
+      console.error("The CFO API could not check a token:", error);
+      fail(502, "cfo_unreachable");
+    });
+    if (!person) fail(401, "login_required");
+    if (!guideLimit.allow(person)) fail(429, "too_many_requests");
+
+    const { conversationId, answer } = await chat.receive(assistant, {
+      conversationId: input.conversation,
+      text: maskNumbers(input.question),
+      lang: input.lang,
+      page: input.page,
+      pageContext: input.page && JSON.stringify({ address: input.page }),
+      tasks: input.tasks,
+    });
+    return c.json({
+      covered: answer?.answered ?? false,
+      answer: shorten(answer?.text ?? ""),
+      articles: answer ? cfo.articles(answer.sourceIds, input.lang) : [],
+      tour: answer?.task ?? null,
+      conversation: conversationId,
+      operator: operatorState(chat.find(assistant, conversationId)!),
+    });
+  });
+
+  // For an operator's replies, and for the whole conversation after a reload. Like in the widget,
+  // the id is enough: it is a random UUID that only the visitor's browser holds.
+  app.get("/api/guide/chat", (c) => {
+    const assistant = assistantForKey(c, c.req.query("key") ?? "");
+    const conversation = chat.find(assistant, c.req.query("conversation") ?? "");
+    if (!conversation) fail(404, "not_found");
+    const messages = db.all<Message>(
+      "SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id",
+      conversation.id,
+      Number(c.req.query("after")) || 0,
+    );
+    return c.json({
+      operator: operatorState(conversation),
+      messages: messages.map((m) => ({
+        id: m.id,
+        from: m.role,
+        text: m.role === "assistant" ? shorten(m.content) : m.content,
+      })),
+    });
   });
 
   // ------------------------------------------------------------- Dashboard
@@ -538,6 +622,22 @@ export function createApp({ db, index, responder, chat, telegram, auth, secureCo
       notify: z.boolean().optional(),
     });
     await telegram.setUser(user, await body(c, change));
+    return c.json({ ok: true });
+  });
+
+  // The CFO.uz web app
+
+  admin.get("/assistants/:id/cfo", (c) => c.json(cfo.status(c.req.param("id"))));
+
+  // Connects, or copies the Knowledge Base again if it is connected already.
+  admin.post("/assistants/:id/cfo", async (c) => {
+    const { id } = one<Assistant>("assistants", c.req.param("id"));
+    await cfo.connect(id);
+    return c.json(cfo.status(id));
+  });
+
+  admin.delete("/assistants/:id/cfo", (c) => {
+    cfo.disconnect(c.req.param("id"));
     return c.json({ ok: true });
   });
 

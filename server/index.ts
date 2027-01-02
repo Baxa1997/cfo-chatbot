@@ -5,6 +5,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Responder } from "./ai.ts";
 import { createApp } from "./app.ts";
 import { Auth } from "./auth.ts";
+import { Cfo } from "./cfo.ts";
 import { Chat } from "./chat.ts";
 import { Db } from "./db.ts";
 import { LocalEmbedder, MODEL } from "./embed.ts";
@@ -25,6 +26,7 @@ const telegram = new Telegram(db, chat, {
   apiUrl: process.env.TELEGRAM_API_URL,
   publicUrl: process.env.PUBLIC_URL,
 });
+const cfo = new Cfo(db, index, { apis: process.env.CFO_APIS, knowledgeApi: process.env.CFO_KNOWLEDGE_API });
 
 if (process.env.SEED_SAMPLE !== "0" && !db.get("SELECT id FROM assistants LIMIT 1")) {
   seedSample(db);
@@ -36,6 +38,7 @@ const app = createApp({
   responder,
   chat,
   telegram,
+  cfo,
   auth: new Auth(process.env.ADMIN_PASSWORD),
   secureCookie: process.env.PUBLIC_URL?.startsWith("https://"),
   trustProxy: process.env.TRUST_PROXY === "1",
@@ -43,6 +46,7 @@ const app = createApp({
 
 index.start();
 telegram.startAll();
+cfo.start();
 
 app.use("*", serveStatic({ root: "./dist" }));
 app.get("*", serveStatic({ path: "./dist/index.html" }));

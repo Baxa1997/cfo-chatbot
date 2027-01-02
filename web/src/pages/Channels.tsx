@@ -1,9 +1,9 @@
-import { ArrowRight, Camera, Globe, Phone, Send } from "lucide-react";
+import { AppWindow, ArrowRight, Camera, Globe, Phone, Send } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, useApi, type TelegramStatus } from "../api.ts";
+import { api, useApi, type CfoStatus, type TelegramStatus } from "../api.ts";
 import type { PageProps } from "../App.tsx";
-import { errorKey, useI18n } from "../i18n.tsx";
+import { errorKey, useFormat, useI18n } from "../i18n.tsx";
 import { CodeBlock, Dialog, Loading, Page, useAction } from "../ui.tsx";
 
 export function Channels(props: PageProps) {
@@ -12,6 +12,7 @@ export function Channels(props: PageProps) {
   const path = `/admin/assistants/${props.assistant.id}/telegram`;
   const telegram = useApi<TelegramStatus>(path, 5000);
   const status = telegram.data;
+  const cfo = useApi<CfoStatus>(`/admin/assistants/${props.assistant.id}/cfo`, 5000);
   return (
     <Page title={t("channels")}>
       <p className="muted lead">{t("channelsSub")}</p>
@@ -23,6 +24,20 @@ export function Channels(props: PageProps) {
           </div>
           <p className="muted">{t("siteChannelSub")}</p>
           <button className="button primary" onClick={() => setParams({ install: "" })}>{t("connect")} <ArrowRight size={17} /></button>
+        </div>
+        <div className="card">
+          <div className="card-top">
+            <span className="tile-icon"><AppWindow size={24} /></span>
+            <div><h2>{t("cfoApp")}</h2>
+              {!cfo.data?.connected ? <span className="pill">{t("notConnected")}</span>
+                : cfo.data.error ? <span className="pill warn">{t("hasProblem")}</span>
+                : <span className="pill good">{t("connected")}</span>}
+            </div>
+          </div>
+          <p className="muted">{t("cfoSub")}</p>
+          <button className="button primary" onClick={() => setParams({ cfo: "" })}>
+            {cfo.data?.connected ? t("manage") : t("connect")} <ArrowRight size={17} />
+          </button>
         </div>
         <div className="card">
           <div className="card-top">
@@ -48,6 +63,7 @@ export function Channels(props: PageProps) {
         ))}
       </div>
       {params.has("telegram") && <TelegramDialog path={path} status={status} error={telegram.error} reload={telegram.reload} onClose={() => setParams({})} />}
+      {params.has("cfo") && <CfoDialog {...props} status={cfo.data} error={cfo.error} refresh={cfo.reload} onClose={() => setParams({})} />}
       {params.has("install") && <Install {...props} onClose={() => setParams({})} />}
     </Page>
   );
@@ -79,6 +95,43 @@ function Install({ assistant, reload, onClose }: PageProps & { onClose: () => vo
           {Boolean(assistant.is_sample) && <a className="button" href="/demo.html" target="_blank" rel="noreferrer">{t("openDemo")}</a>}
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+function CfoDialog({ assistant, status, error, refresh, onClose }: PageProps & {
+  status?: CfoStatus; error?: string; refresh: () => Promise<void>; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const { time } = useFormat();
+  const { busy, run } = useAction();
+  const call = (method: string) =>
+    run(async () => { await api(method, `/admin/assistants/${assistant.id}/cfo`); await refresh(); });
+
+  if (!status) return <Dialog title={t("cfoApp")} onClose={onClose}><Loading error={error} retry={refresh} /></Dialog>;
+  if (!status.connected) {
+    return (
+      <Dialog title={t("cfoApp")} text={t("cfoIntro")} onClose={onClose}>
+        <button className="button primary" disabled={busy} onClick={() => call("POST")}>{t("connect")}</button>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title={t("cfoApp")} onClose={onClose}>
+      <h3>{t("cfoStep1")}</h3>
+      <p className="muted">{t("cfoStep1Sub")}</p>
+      <CodeBlock code={`VITE_AI_GUIDE_ENABLED=true\nVITE_AI_GUIDE_CHAT_URL=${location.origin}/api/guide/chat?key=${assistant.public_key}`} />
+      <h3>{t("cfoStep2")}</h3>
+      <p className="muted">{t("cfoStep2Sub")}</p>
+      <CodeBlock code={location.origin} />
+      <h3>{t("cfoKnowledge")}</h3>
+      {status.error && <p className="notice" role="alert">{t(errorKey(status.error))}</p>}
+      <p>{t("cfoArticles")}: {status.articles}{status.syncedAt && ` · ${t("updated")}: ${time(status.syncedAt)}`}</p>
+      <p className="muted">{t("cfoKnowledgeSub")}</p>
+      <div className="row wrap">
+        <button className="button" disabled={busy} onClick={() => call("POST")}>{t("updateNow")}</button>
+        <button className="button danger" disabled={busy} onClick={() => call("DELETE")}>{t("cfoDisconnect")}</button>
+      </div>
     </Dialog>
   );
 }

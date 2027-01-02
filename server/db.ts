@@ -3,6 +3,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+/** Characters of knowledge that one assistant may hold. */
+export const KNOWLEDGE_LIMIT = 5_000_000;
+
 export type Lang = "uz" | "ru" | "en";
 export type KnowledgeKind = "text" | "file" | "qa" | "site";
 
@@ -149,6 +152,15 @@ CREATE TABLE IF NOT EXISTS telegram_users (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS telegram_users_conversation ON telegram_users(conversation_id);
+CREATE TABLE IF NOT EXISTS cfo_apps (
+  assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
+  synced_at TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS cfo_articles (
+  knowledge_id TEXT PRIMARY KEY REFERENCES knowledge(id) ON DELETE CASCADE,
+  article_id TEXT NOT NULL, lang TEXT NOT NULL, summary TEXT NOT NULL, section TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cfo_articles_article ON cfo_articles(article_id);
 `;
 
 type Value = string | number | null | Uint8Array;
@@ -174,6 +186,18 @@ export class Db {
 
   run(query: string, ...params: Value[]) {
     return this.sql.prepare(query).run(...params);
+  }
+
+  /** All of it or nothing. */
+  transaction(work: () => void) {
+    this.sql.exec("BEGIN");
+    try {
+      work();
+      this.sql.exec("COMMIT");
+    } catch (error) {
+      this.sql.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   /** Column names come from our own code, never from a request. */

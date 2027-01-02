@@ -5,7 +5,7 @@ The interface and the chat work in Uzbek, Russian and English.
 
 | Part | Folder | What it does |
 |---|---|---|
-| Server | `server/` | Chat API, Telegram bots, search over the knowledge base, SQLite storage |
+| Server | `server/` | Chat API, the CFO.uz app's chat, Telegram bots, search over the knowledge base, SQLite storage |
 | Dashboard | `web/` | React app: conversations, requests, knowledge base, settings |
 | Widget | `widget/` | The chat itself, built into a single `widget.js` |
 
@@ -54,6 +54,39 @@ CfoChatbot.close();
 ```
 
 `CfoChatbot` exists once `widget.js` has loaded, for example in the page's `load` event.
+
+## Connect the CFO.uz web app
+
+The CFO.uz web app (`cfo-web`) has its own chat and tours in `src/modules/AIGuide`. They don't need the
+script: the app's chat sends its questions straight to this server.
+
+1. In the dashboard, open the assistant for CFO.uz, then **Channels → CFO.uz app**, and connect it. The
+   published Knowledge Base articles are copied in all three languages, and again every hour.
+2. Copy the two lines it shows into `.env.local` of `cfo-web`, or into the variables of its build:
+
+   ```sh
+   VITE_AI_GUIDE_ENABLED=true
+   VITE_AI_GUIDE_CHAT_URL=https://YOUR-SERVER/api/guide/chat?key=pk_...
+   ```
+
+3. Add this server's address to `connect-src` in `index.html` of `cfo-web`. `http://localhost:8000` is there
+   already, so on your own computer set `PORT=8000` and `PUBLIC_URL=http://localhost:8000` in `.env`.
+4. If "Allowed websites" is filled in for the assistant, add the app's address (`http://localhost:3000`).
+
+How it works:
+
+- The app answers from its own texts first, and sends only the other questions here. Each comes with the
+  person's CFO token. The server asks the CFO API whose it is, and never stores or logs the token. Without a
+  valid token there is no answer, unlike in the widget.
+- The app names the tours the company can use. Claude can offer one, and the app shows it as a button.
+- Numbers of five digits or more are replaced with `[number]` before a question is stored or sent to Claude.
+- What the articles don't cover goes to an operator. The reply typed in **Conversations** appears in the
+  app's chat within about five seconds. From then on everything the person types goes to the operator, until
+  the conversation is handed back to the AI.
+- Edit the articles in CFO.uz. A copy changed here is replaced at the next update.
+- One person can ask 30 questions in ten minutes.
+
+`POST` and `GET /api/guide/chat` in `server/app.ts` are the whole interface, for another app with a chat of its own.
 
 ## Telegram
 
